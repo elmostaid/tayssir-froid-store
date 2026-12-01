@@ -25,3 +25,26 @@ export function toInternationalDigits(phone: string): string {
   if (normalized.startsWith("0")) return `212${normalized.slice(1)}`;
   return normalized;
 }
+
+const EASTERN_DIGITS = "٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹";
+
+/**
+ * تنظيف ما يكتبه الزبون فخانة الهاتف قبل التحقق: الأرقام العربية المشرقية
+ * والفارسية ← لاتينية (لوحات المفاتيح العربية)، حذف المسافات والشرطات
+ * والنقط والأقواس، و00212 ← +212. ما كتصحّحش رقماً غالطاً.
+ */
+export function cleanPhoneInput(raw: string): string {
+  const latin = raw.replace(/[٠-٩۰-۹]/g, (d) => String(EASTERN_DIGITS.indexOf(d) % 10));
+  const compact = latin.replace(/[\s\-.()‎‏]/g, "");
+  return compact.startsWith("00212") ? `+${compact.slice(2)}` : compact;
+}
+
+/**
+ * رقم مغربي صالح بصيغة محلية موحّدة (0612345678)، ولا null إلا كان غالطاً.
+ * نفس قاعدة isValidMoroccanPhone (0 أو +212، ثم 5/6/7، ثم 8 أرقام).
+ */
+export function toLocalMoroccanPhone(raw: string): string | null {
+  const cleaned = cleanPhoneInput(raw);
+  if (!isValidMoroccanPhone(cleaned)) return null;
+  return cleaned.startsWith("+212") ? `0${cleaned.slice(4)}` : cleaned;
+}

@@ -310,18 +310,22 @@ export function buildCartWhatsAppMessage(params: {
   whatsappNumber: string;
   /** مصدر الزيارة مختصراً (مثلاً "facebook / cpc") — يُكتب سطراً واحداً. */
   attributionNote?: string | null;
+  /** هاتف الزبون من خانة ما قبل واتساب — نسخة احتياطية فالرسالة. */
+  customerPhone?: string | null;
   maxUrlBytes?: number;
 }): string {
   const { storeName, reference, items, subtotal, whatsappNumber } = params;
   const budget = params.maxUrlBytes ?? MAX_WHATSAPP_URL_BYTES;
   const units = items.reduce((sum, item) => sum + item.quantity, 0);
   const note = params.attributionNote?.trim();
+  const phone = params.customerPhone?.trim();
 
   const compose = (lines: string[], hidden: number) => {
     const body = [
       `طلب من موقع ${storeName}`,
       `المرجع: ${reference}`,
     ];
+    if (phone) body.push(`الهاتف: ${phone}`);
     if (note) body.push(`المصدر: ${note}`);
     body.push(
       "",
@@ -335,7 +339,9 @@ export function buildCartWhatsAppMessage(params: {
       "",
       ...totalLines({ subtotal }),
       "",
-      "بغيت نكمل هاد الطلب. غادي نعطيكم الاسم والمدينة والهاتف هنا."
+      phone
+        ? "بغيت نكمل هاد الطلب. غادي نعطيكم الاسم والمدينة هنا."
+        : "بغيت نكمل هاد الطلب. غادي نعطيكم الاسم والمدينة والهاتف هنا."
     );
     return body.join("\n");
   };

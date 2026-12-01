@@ -40,6 +40,7 @@ export async function POST(request: Request) {
   const result = await createWhatsappLead({
     items,
     idempotencyKey: String(body.idempotencyKey ?? ""),
+    customerPhone: typeof body.customerPhone === "string" ? body.customerPhone : null,
     attribution: sanitizeAttribution(body.attribution),
     analyticsSessionId: requestContext?.analyticsSessionId,
     requestContext,

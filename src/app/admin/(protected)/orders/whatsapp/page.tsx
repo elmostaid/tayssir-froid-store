@@ -8,6 +8,7 @@ import {
 } from "@/lib/queries/whatsappLeads";
 import { formatMad } from "@/lib/format";
 import { ORDER_SOURCE_BADGE_CLASSES } from "@/lib/orders/orderSource";
+import { CustomerContactButtons } from "@/components/admin/CustomerContactButtons";
 
 export const dynamic = "force-dynamic";
 
@@ -94,50 +95,69 @@ export default async function WhatsappLeadsPage({ searchParams }: Props) {
       ) : (
         <div className="mt-4 flex flex-col gap-2">
           {leads.map((lead) => (
-            <Link
-              key={lead.id}
-              href={`/admin/orders/whatsapp/${lead.id}`}
-              /* نفس سبب لائحة الطلبات: صفٌّ من لائحة، لا يُفتح منها إلا
-                 القليل، وجلبها كلها مسبقاً يُكلّف نداء مصادقة لكل صفّ. */
-              prefetch={false}
-              className="flex items-center justify-between gap-3 rounded-xl border border-neutral-200 bg-white p-4"
-            >
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <span dir="ltr" className="font-mono text-sm font-semibold text-neutral-800">
-                    {lead.reference}
-                  </span>
-                  <span
-                    className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold ${ORDER_SOURCE_BADGE_CLASSES.whatsapp}`}
-                  >
-                    واتساب
-                  </span>
-                  <span
-                    className={`shrink-0 rounded-full px-2 py-0.5 text-xs ${STATUS_BADGE_CLASSES[lead.status]}`}
-                  >
-                    {STATUS_LABELS[lead.status]}
-                  </span>
-                </div>
-                <p className="mt-1 text-xs text-neutral-500">
-                  {lead.itemCount} منتجاً
-                  {lead.convertedOrderId && (
-                    <>
-                      {" "}
-                      · حُوِّل إلى الطلب رقم{" "}
-                      <span dir="ltr" className="font-mono">
-                        #{lead.convertedOrderId}
+            <div key={lead.id} className="rounded-xl border border-neutral-200 bg-white">
+              <Link
+                href={`/admin/orders/whatsapp/${lead.id}`}
+                /* نفس سبب لائحة الطلبات: صفٌّ من لائحة، لا يُفتح منها إلا
+                   القليل، وجلبها كلها مسبقاً يُكلّف نداء مصادقة لكل صفّ. */
+                prefetch={false}
+                className="flex items-center justify-between gap-3 p-4"
+              >
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span dir="ltr" className="font-mono text-sm font-semibold text-neutral-800">
+                      {lead.reference}
+                    </span>
+                    <span
+                      className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold ${ORDER_SOURCE_BADGE_CLASSES.whatsapp}`}
+                    >
+                      واتساب
+                    </span>
+                    <span
+                      className={`shrink-0 rounded-full px-2 py-0.5 text-xs ${STATUS_BADGE_CLASSES[lead.status]}`}
+                    >
+                      {STATUS_LABELS[lead.status]}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-xs text-neutral-500">
+                    {lead.customerPhone ? (
+                      <span dir="ltr" className="font-mono font-semibold text-neutral-800">
+                        {lead.customerPhone}
                       </span>
-                    </>
-                  )}
-                </p>
-              </div>
-              <div className="shrink-0 text-left text-sm font-semibold text-neutral-800">
-                {formatMad(Number(lead.itemsSubtotal))}
-                <p className="text-xs font-normal text-neutral-500">
-                  {new Date(lead.createdAt).toLocaleString("ar-MA")}
-                </p>
-              </div>
-            </Link>
+                    ) : (
+                      "بلا هاتف"
+                    )}
+                    {" · "}
+                    {lead.itemCount} منتجاً
+                    {lead.convertedOrderId && (
+                      <>
+                        {" "}
+                        · حُوِّل إلى الطلب رقم{" "}
+                        <span dir="ltr" className="font-mono">
+                          #{lead.convertedOrderId}
+                        </span>
+                      </>
+                    )}
+                  </p>
+                </div>
+                <div className="shrink-0 text-left text-sm font-semibold text-neutral-800">
+                  {formatMad(Number(lead.itemsSubtotal))}
+                  <p className="text-xs font-normal text-neutral-500">
+                    {new Date(lead.createdAt).toLocaleString("ar-MA")}
+                  </p>
+                </div>
+              </Link>
+              {/* خارج الرابط: أزرار داخل <a> ما تصحّش. */}
+              {lead.customerPhone && lead.status === "whatsapp_pending" && (
+                <div className="border-t border-neutral-100 px-4 py-2">
+                  <CustomerContactButtons
+                    size="sm"
+                    phone={lead.customerPhone}
+                    message={`السلام عليكم، معاك Tayssir Froid بخصوص الطلب ديالك ${lead.reference} من الموقع.`}
+                  />
+                </div>
+              )}
+            </div>
           ))}
         </div>
       )}

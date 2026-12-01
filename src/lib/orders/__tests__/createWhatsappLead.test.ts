@@ -177,3 +177,81 @@ describe("createWhatsappLead — إنشاء سجل السلة", () => {
     expect(sendCapiEventMock).not.toHaveBeenCalled();
   });
 });
+
+describe("createWhatsappLead — هاتف الزبون قبل فتح واتساب (2026-12-01)", () => {
+  const cart = () => [{ productId: fixtureProductId, variantId: null, quantity: 2 }];
+  const phoneOf = async (key: string) => {
+    const rows = await sql<{ customer_phone: string | null }[]>`
+      select customer_phone from public.whatsapp_leads where idempotency_key = ${key}
+    `;
+    return rows.map((r) => r.customer_phone);
+  };
+
+  test("كيتسجل الهاتف مع السلة والمنتجات والثمن، بصيغة موحّدة", async () => {
+    const idempotencyKey = nextIdempotencyKey();
+    const result = await createWhatsappLead({ idempotencyKey, items: cart(), customerPhone: "+212 6 12 34 56 78" });
+    expect(result).toMatchObject({ ok: true, isNew: true, phoneSaved: true });
+    const [row] = await sql<{ customer_phone: string; items_subtotal: string; created_at: Date; status: string }[]>`
+      select customer_phone, items_subtotal, created_at, status from public.whatsapp_leads where idempotency_key = ${idempotencyKey}
+    `;
+    expect(row).toMatchObject({ customer_phone: "0612345678", items_subtotal: "36.00", status: "whatsapp_pending" });
+    expect(row.created_at).toBeInstanceOf(Date);
+  });
+
+  test("رقم غالط كيترفض وما كيتسجل حتى صف", async () => {
+    const idempotencyKey = nextIdempotencyKey();
+    const result = await createWhatsappLead({ idempotencyKey, items: cart(), customerPhone: "0812345678" });
+    expect(result).toMatchObject({ ok: false, errors: [{ field: "phone" }] });
+    expect(await phoneOf(idempotencyKey)).toEqual([]);
+  });
+
+  test("التسجيل المسبق ثم الضغط (نفس المفتاح والرقم): صف واحد، والرقم محفوظ", async () => {
+    const idempotencyKey = nextIdempotencyKey();
+    const early = await createWhatsappLead({ idempotencyKey, items: cart(), customerPhone: "0612345678" });
+    const onClick = await createWhatsappLead({ idempotencyKey, items: cart(), customerPhone: "06 12 34 56 78" });
+    expect(early).toMatchObject({ ok: true, isNew: true });
+    expect(onClick).toMatchObject({ ok: true, isNew: false, phoneSaved: true });
+    expect(await phoneOf(idempotencyKey)).toEqual(["0612345678"]);
+  });
+
+  test("الزبون صحّح رقمو: نفس الصف كيتحدّث بالرقم الجديد", async () => {
+    const idempotencyKey = nextIdempotencyKey();
+    await createWhatsappLead({ idempotencyKey, items: cart(), customerPhone: "0612345678" });
+    const fixed = await createWhatsappLead({ idempotencyKey, items: cart(), customerPhone: "0712345678" });
+    expect(fixed).toMatchObject({ ok: true, isNew: false, phoneSaved: true });
+    expect(await phoneOf(idempotencyKey)).toEqual(["0712345678"]);
+  });
+
+  test("طلب بلا هاتف (صفحة قديمة مفتوحة) ما كيمحيش رقم مسجّل", async () => {
+    const idempotencyKey = nextIdempotencyKey();
+    await createWhatsappLead({ idempotencyKey, items: cart(), customerPhone: "0612345678" });
+    const legacy = await createWhatsappLead({ idempotencyKey, items: cart() });
+    expect(legacy).toMatchObject({ ok: true, isNew: false });
+    expect(await phoneOf(idempotencyKey)).toEqual(["0612345678"]);
+  });
+
+  test("سلة تحوّلات لطلبية: الهاتف ديالها ما كيتبدلش", async () => {
+    const idempotencyKey = nextIdempotencyKey();
+    await createWhatsappLead({ idempotencyKey, items: cart(), customerPhone: "0612345678" });
+    await sql`update public.whatsapp_leads set status = 'converted' where idempotency_key = ${idempotencyKey}`;
+    const later = await createWhatsappLead({ idempotencyKey, items: cart(), customerPhone: "0712345678" });
+    expect(later).toMatchObject({ ok: true, isNew: false, phoneSaved: false });
+    expect(await phoneOf(idempotencyKey)).toEqual(["0612345678"]);
+  });
+
+  test("القاعدة نفسها كترفض رقماً ماشي بالصيغة الموحّدة", async () => {
+    const idempotencyKey = nextIdempotencyKey();
+    await createWhatsappLead({ idempotencyKey, items: cart() });
+    await expect(
+      sql`update public.whatsapp_leads set customer_phone = '+212612345678' where idempotency_key = ${idempotencyKey}`
+    ).rejects.toThrow(/customer_phone/);
+  });
+
+  test("حتى مع الهاتف: لا Purchase ولا CAPI", async () => {
+    const idempotencyKey = nextIdempotencyKey();
+    await createWhatsappLead({ idempotencyKey, items: cart(), customerPhone: "0612345678" });
+    await createWhatsappLead({ idempotencyKey, items: cart(), customerPhone: "0612345678" });
+    expect(sendCapiEventMock).not.toHaveBeenCalled();
+  });
+});
+

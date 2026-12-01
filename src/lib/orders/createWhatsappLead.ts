@@ -11,6 +11,7 @@ import { parseAdConsent } from "@/lib/privacy/consent";
 import { attributionForConsent } from "@/lib/privacy/attribution";
 import { capiIdentityFromRequest } from "@/lib/pixel/identity";
 import type { OrderAttribution } from "@/lib/attribution/types";
+import { toLocalMoroccanPhone } from "@/lib/phone";
 
 /**
  * تسجيل سلة "أكمل الطلب عبر واتساب" في قاعدة البيانات **قبل** فتح واتساب.
@@ -31,6 +32,12 @@ export type CreateWhatsappLeadInput = {
   attribution?: OrderAttribution | null;
   analyticsSessionId?: string;
   /**
+   * هاتف الزبون كما دخلو فالخانة قبل فتح واتساب (2026-12-01). الزر الجديد
+   * كيصيفطو ديما؛ غياب الخانة (صفحة قديمة مفتوحة قبل النشر) كيبقى مقبول
+   * بحال قبل. رقم غالط كيترفض: ما كنسجّلوش رقم ما يتّصلش بيه.
+   */
+  customerPhone?: string | null;
+  /**
    * كوكيز الزائر لحظة الضغط: الموافقة، وهوية المتصفح إن وافق. تُحفظ مع
    * الـlead لأن الطلبية تُنشأ لاحقاً من لوحة الإدارة — بمتصفح المدير.
    */
@@ -38,7 +45,7 @@ export type CreateWhatsappLeadInput = {
 };
 
 export type CreateWhatsappLeadResult =
-  | { ok: true; reference: string; isNew: boolean }
+  | { ok: true; reference: string; isNew: boolean; phoneSaved: boolean }
   | { ok: false; errors: CreateOrderFieldError[] };
 
 const GENERIC_ERROR: CreateWhatsappLeadResult = {
@@ -54,6 +61,15 @@ export async function createWhatsappLead(
   }
   if (!input.items || input.items.length === 0) {
     return { ok: false, errors: [{ field: "items", message: "السلة فارغة." }] };
+  }
+
+  const phoneInput = input.customerPhone?.trim() ? input.customerPhone : null;
+  const customerPhone = phoneInput === null ? null : toLocalMoroccanPhone(phoneInput);
+  if (phoneInput !== null && customerPhone === null) {
+    return {
+      ok: false,
+      errors: [{ field: "phone", message: "رقم الهاتف غير صحيح. مثال: 0612345678" }],
+    };
   }
 
   const reference = orderReferenceFromKey(input.idempotencyKey);
@@ -98,31 +114,50 @@ export async function createWhatsappLead(
     const attributionFirst = attribution?.first ? sql.json(attribution.first) : null;
     const attributionLast = attribution?.last ? sql.json(attribution.last) : null;
 
-    const inserted = await sql<{ id: number }[]>`
+    // نفس السلة (نفس المفتاح) جات مرة ثانية: ما كيتزاد حتى صف. غير الهاتف
+    // كيتحدّث إلا تعطى (مثلاً الزبون صحّح رقمو)، وغير ما دامت السلة ما تحوّلاتش
+    // لطلبية — الطلبية المحوَّلة عندها الهاتف ديالها.
+    const inserted = await sql<{ id: number; is_new: boolean; customer_phone: string | null }[]>`
       insert into public.whatsapp_leads (
         reference, idempotency_key, items, items_subtotal,
         attribution_first, attribution_last, analytics_session_id,
-        capi_identity, ad_consent
+        capi_identity, ad_consent, customer_phone
       ) values (
         ${reference}, ${input.idempotencyKey}, ${sql.json(itemsSnapshot)}, ${subtotal},
         ${attributionFirst}, ${attributionLast}, ${input.analyticsSessionId ?? null},
-        ${identity ? sql.json(identity) : null}, ${adConsent}
+        ${identity ? sql.json(identity) : null}, ${adConsent}, ${customerPhone}
       )
-      on conflict (idempotency_key) do nothing
-      returning id
+      on conflict (idempotency_key) do update
+        set customer_phone = excluded.customer_phone
+        where excluded.customer_phone is not null
+          and public.whatsapp_leads.status = 'whatsapp_pending'
+          and public.whatsapp_leads.customer_phone is distinct from excluded.customer_phone
+      returning id, (xmax = 0) as is_new, customer_phone
     `;
 
     if (inserted.length > 0) {
-      return { ok: true, reference, isNew: true };
+      return {
+        ok: true,
+        reference,
+        isNew: inserted[0].is_new,
+        phoneSaved: customerPhone !== null && inserted[0].customer_phone === customerPhone,
+      };
     }
 
     // تعارض على idempotency_key => نفس الضغطة وصلت مسبقاً (ضغط مزدوج، أو
     // رجوع للسلة وإعادة الضغط بنفس محتواها). لا صفّ جديد، ونُعيد نفس
     // المرجع — وهو نفسه على أي حال لأنه دالة حتمية لنفس المفتاح.
-    const existing = await sql<{ id: number }[]>`
-      select id from public.whatsapp_leads where idempotency_key = ${input.idempotencyKey} limit 1
+    const existing = await sql<{ id: number; customer_phone: string | null }[]>`
+      select id, customer_phone from public.whatsapp_leads where idempotency_key = ${input.idempotencyKey} limit 1
     `;
-    if (existing[0]) return { ok: true, reference, isNew: false };
+    if (existing[0]) {
+      return {
+        ok: true,
+        reference,
+        isNew: false,
+        phoneSaved: customerPhone !== null && existing[0].customer_phone === customerPhone,
+      };
+    }
 
     return GENERIC_ERROR;
   } catch (error) {

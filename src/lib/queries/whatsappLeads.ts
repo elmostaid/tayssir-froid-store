@@ -22,6 +22,8 @@ export type WhatsappLeadListItem = {
   itemCount: number;
   createdAt: string;
   convertedOrderId: number | null;
+  /** هاتف الزبون (0XXXXXXXXX) — null فالسلات القديمة قبل 2026-12-01. */
+  customerPhone: string | null;
 };
 
 export type WhatsappLeadDetail = WhatsappLeadListItem & {
@@ -42,12 +44,13 @@ export async function listWhatsappLeads(params: {
       item_count: number;
       created_at: string;
       converted_order_id: number | null;
+      customer_phone: string | null;
     }[]
   >`
     select
       id, reference, status, items_subtotal,
       jsonb_array_length(items) as item_count,
-      created_at, converted_order_id
+      created_at, converted_order_id, customer_phone
     from public.whatsapp_leads
     where ${params.status ? sql`status = ${params.status}` : sql`true`}
     order by created_at desc
@@ -62,6 +65,7 @@ export async function listWhatsappLeads(params: {
     itemCount: row.item_count,
     createdAt: row.created_at,
     convertedOrderId: row.converted_order_id,
+    customerPhone: row.customer_phone,
   }));
 }
 
@@ -84,10 +88,11 @@ export async function getWhatsappLeadById(id: number): Promise<WhatsappLeadDetai
       converted_order_id: number | null;
       attribution_first: unknown;
       attribution_last: unknown;
+      customer_phone: string | null;
     }[]
   >`
     select id, reference, status, items, items_subtotal, created_at,
-           converted_order_id, attribution_first, attribution_last
+           converted_order_id, attribution_first, attribution_last, customer_phone
     from public.whatsapp_leads
     where id = ${id}
   `;
@@ -102,6 +107,7 @@ export async function getWhatsappLeadById(id: number): Promise<WhatsappLeadDetai
     itemCount: row.items.length,
     createdAt: row.created_at,
     convertedOrderId: row.converted_order_id,
+    customerPhone: row.customer_phone,
     items: row.items,
     attributionFirst: row.attribution_first,
     attributionLast: row.attribution_last,

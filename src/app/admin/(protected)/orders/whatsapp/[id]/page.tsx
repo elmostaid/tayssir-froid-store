@@ -4,6 +4,7 @@ import { getAdminUser, isOwnerAdmin } from "@/lib/auth/requireAdmin";
 import { getWhatsappLeadById } from "@/lib/queries/whatsappLeads";
 import { formatMad } from "@/lib/format";
 import { ORDER_SOURCE_BADGE_CLASSES } from "@/lib/orders/orderSource";
+import { CustomerContactButtons } from "@/components/admin/CustomerContactButtons";
 
 export const dynamic = "force-dynamic";
 
@@ -54,6 +55,27 @@ export default async function WhatsappLeadDetailPage({ params }: Props) {
         {" · "}
         {new Date(lead.createdAt).toLocaleString("ar-MA")}
       </p>
+
+      <section className="mt-4 rounded-xl border border-neutral-200 bg-white p-4">
+        <h2 className="text-sm font-bold text-neutral-800">هاتف الزبون</h2>
+        {lead.customerPhone ? (
+          <>
+            <p dir="ltr" className="mt-2 text-right font-mono text-lg font-semibold text-neutral-900">
+              {lead.customerPhone}
+            </p>
+            <div className="mt-3">
+              <CustomerContactButtons
+                phone={lead.customerPhone}
+                message={`السلام عليكم، معاك Tayssir Froid بخصوص الطلب ديالك ${lead.reference} من الموقع.`}
+              />
+            </div>
+          </>
+        ) : (
+          <p className="mt-2 text-sm text-neutral-500">
+            ما تسجلش — سلة قديمة من قبل ما ولّى الهاتف إجباري قبل واتساب.
+          </p>
+        )}
+      </section>
 
       {lead.convertedOrderId && (
         <p className="mt-2 rounded-lg bg-green-50 px-3 py-2 text-sm font-semibold text-green-800">
