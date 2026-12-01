@@ -1,7 +1,9 @@
-// احتياط عند فشل توليد PDF (مكتبة @react-pdf/renderer تنهار أحياناً مع بعض
-// النصوص العربية القصيرة حسب عرض السطر — خطأ داخل محرك ترتيب النصوص نفسه،
-// وليس في بياناتنا). نعرض هنا نفس المعلومات كصفحة HTML عادية بدل PDF، يمكن
-// للمستخدم طباعتها كـPDF من المتصفح (Ctrl+P) دون أي خطر انهيار.
+// قالب HTML المشترك لبون التحضير ووصل الزبون، فثلاث أوضاع:
+//   - "pdf": المصدر ديال ملف PDF الحقيقي (htmlToPdf.ts، Chromium) — خط مدمج،
+//     بلا أي زر ولا تنبيه.
+//   - "print": صفحة الطباعة المباشرة فلوحة الإدارة.
+//   - "fallback": احتياط نادر إلا ما قدرش Chromium يخدم (مشكل فالبنية التحتية)،
+//     باش يبقى البون قابل للطباعة ديما.
 export function escapeHtml(value: string): string {
   return value
     .replace(/&/g, "&amp;")
@@ -30,6 +32,17 @@ const SHARED_STYLES = `
   .field.total-final span:first-child { color: #292524; }
   .field.total-final span:last-child { color: #FB5A01; }
   .note { margin-top: 16px; font-size: 12px; color: #737373; }
+  /* طلبيات طويلة: رأس الجدول كيتعاود فكل صفحة، والسطر ما كيتقسمش بين جوج صفحات. */
+  thead { display: table-header-group; }
+  tr, .field { break-inside: avoid; page-break-inside: avoid; }
+  /* كل قيمة كتاخد اتجاهها من أول حرف فيها: عنوان بالفرنسية كيبان من اليسار
+     لليمين، والعربي من اليمين، بلا ما تتقلب الأرقام والرموز. */
+  td, .field span:last-child { unicode-bidi: plaintext; }
+  .field span:last-child { max-width: 72%; text-align: left; overflow-wrap: anywhere; }
+  /* ملاحظة البون: كل سطر كيبقى سطر (أرقام الكروة، المراجع…). */
+  .field.multiline span:last-child { white-space: pre-line; }
+  /* SKU والأثمنة ما كيتقسموش على جوج سطور («TF-GAZ-» / «410»). */
+  td.nowrap { white-space: nowrap; }
 `;
 
 // نُستعمل في مكانين: (1) بديل عند فشل توليد PDF (banner تنبيه)، و(2) صفحة
@@ -38,11 +51,13 @@ const SHARED_STYLES = `
 export function wrapHtmlDocument(
   title: string,
   bodyHtml: string,
-  options: { mode?: "fallback" | "print" } = {}
+  options: { mode?: "fallback" | "print" | "pdf"; fontCss?: string } = {}
 ): string {
   const mode = options.mode ?? "fallback";
   const banner =
-    mode === "fallback"
+    mode === "pdf"
+      ? ""
+      : mode === "fallback"
       ? `<div class="fallback-notice">
           تعذّر توليد PDF مباشرة لهذا الطلب. هذه نسخة HTML بنفس المعلومات — استعمل
           طباعة المتصفح (Ctrl+P) لحفظها كـPDF عند الحاجة.
@@ -50,7 +65,10 @@ export function wrapHtmlDocument(
       : `<button type="button" class="print-button" onclick="window.print()">🖨 طباعة أو حفظ PDF</button>`;
 
   const extraStyles =
-    mode === "fallback"
+    mode === "pdf"
+      ? `${options.fontCss ?? ""}
+         body { font-family: "PdfSans", "Segoe UI", Tahoma, Arial, sans-serif; }`
+      : mode === "fallback"
       ? `.fallback-notice { background: #fff1e9; border: 1px solid #FB5A01; padding: 10px; border-radius: 6px; margin-bottom: 16px; font-size: 12px; }
          @media print { .fallback-notice { display: none; } }`
       : `.print-button { background: #03AFB9; color: #fff; border: none; border-radius: 8px; padding: 10px 20px; font-size: 14px; font-weight: 600; cursor: pointer; margin-bottom: 16px; }

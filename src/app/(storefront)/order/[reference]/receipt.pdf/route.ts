@@ -1,51 +1,10 @@
 import { NextResponse } from "next/server";
-import { renderToBuffer } from "@react-pdf/renderer";
-import {
-  getOrderByPublicReference,
-  getOrderItemsByPublicReference,
-  type OrderSummary,
-  type OrderLineSummary,
-} from "@/lib/queries/orders";
-import { registerPdfFonts } from "@/lib/pdf/theme";
-import { CustomerReceiptDocument } from "@/lib/pdf/CustomerReceiptDocument";
-import { escapeHtml, wrapHtmlDocument } from "@/lib/pdf/htmlFallback";
-import { formatMad } from "@/lib/format";
-import { DELIVERY_AVAILABILITY, DELIVERY_COST_TIMING } from "@/lib/delivery";
+import { getOrderByPublicReference, getOrderItemsByPublicReference } from "@/lib/queries/orders";
+import { buildCustomerReceiptBodyHtml } from "@/lib/pdf/customerReceiptHtml";
+import { renderDocumentPdf } from "@/lib/pdf/pdfResponse";
 
 export const runtime = "nodejs";
-
-function receiptHtmlFallback(
-  order: OrderSummary,
-  items: OrderLineSummary[],
-): string {
-  const rows = items
-    .map(
-      (item) => `<tr>
-        <td>${escapeHtml(item.productNameSnapshot)}</td>
-        <td>${item.quantity}</td>
-        <td>${formatMad(item.unitPriceSnapshot)}</td>
-        <td>${formatMad(item.lineTotal)}</td>
-      </tr>`
-    )
-    .join("");
-
-  const body = `
-    <h1>تأكيد الطلب — ${escapeHtml(order.publicReference)}</h1>
-    <div class="field"><span>التاريخ</span><span>${escapeHtml(new Date(order.createdAt).toLocaleString("ar-MA"))}</span></div>
-    <div class="field"><span>اسم الزبون</span><span>${escapeHtml(order.customerName)}</span></div>
-    <div class="field"><span>المدينة</span><span>${escapeHtml(order.customerCity)}</span></div>
-    <table>
-      <thead><tr><th>المنتج</th><th>الكمية</th><th>ثمن الوحدة</th><th>المجموع</th></tr></thead>
-      <tbody>${rows}</tbody>
-    </table>
-    <div class="field" style="margin-top:12px;font-weight:bold;"><span>مجموع المنتجات</span><span>${formatMad(order.itemsSubtotal)}</span></div>
-    <p class="note">
-      طريقة الدفع: الدفع عند الاستلام فقط. ${DELIVERY_AVAILABILITY}، و${DELIVERY_COST_TIMING}،
-      فالمبلغ أعلاه لا يشملها بعد. هذا طلب أولي في انتظار تأكيد فريق Tayssir Froid.
-    </p>
-  `;
-  return wrapHtmlDocument(`وصل الطلب ${order.publicReference}`, body);
-}
+export const maxDuration = 60;
 
 export async function GET(
   _request: Request,
@@ -53,47 +12,18 @@ export async function GET(
 ) {
   const { reference } = await params;
 
+  // نفس الحماية ديال صفحة الطلب: المرجع العمومي (ما كيتخمّنش) هو المفتاح،
+  // والوصل ما فيه لا هاتف لا عنوان لا ثمن شراء لا ملاحظات داخلية.
   const order = await getOrderByPublicReference(reference);
   if (!order) {
     return NextResponse.json({ error: "الطلب غير موجود." }, { status: 404 });
   }
-
-  // الإعدادات لم تعد تدخل في الوصل: نصّ التوصيل صار سياسةً واحدة في
-  // lib/delivery.ts لا مبلغاً يُقرأ من الإعداد.
   const items = await getOrderItemsByPublicReference(reference);
 
-  try {
-    registerPdfFonts();
-    const buffer = await renderToBuffer(
-      CustomerReceiptDocument({
-        orderNumber: order.publicReference,
-        createdAt: order.createdAt,
-        customerName: order.customerName,
-        customerCity: order.customerCity,
-        itemsSubtotal: order.itemsSubtotal,
-        items: items.map((item, i) => ({
-          id: i,
-          name: item.productNameSnapshot,
-          quantity: item.quantity,
-          unitPrice: item.unitPriceSnapshot,
-          lineTotal: item.lineTotal,
-        })),
-      })
-    );
-
-    return new NextResponse(new Uint8Array(buffer), {
-      headers: {
-        "Content-Type": "application/pdf",
-        "Content-Disposition": `inline; filename="order-${order.publicReference}-receipt.pdf"`,
-        "Cache-Control": "private, no-store",
-      },
-    });
-  } catch (error) {
-    // نفس احتياط بون التحضير: بعض تركيبات النصوص العربية تُسقط مكتبة PDF —
-    // نعرض HTML بدل خطأ 500 خام حتى يبقى وصل الطلب قابلاً للعرض والطباعة.
-    console.error("receipt.pdf: فشل توليد PDF، التراجع إلى HTML", reference, error);
-    return new NextResponse(receiptHtmlFallback(order, items), {
-      headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "private, no-store" },
-    });
-  }
+  return renderDocumentPdf({
+    title: `وصل الطلب ${order.publicReference}`,
+    filename: `order-${order.publicReference}-receipt.pdf`,
+    buildBody: (logoSrc) => buildCustomerReceiptBodyHtml(order, items, { logoSrc }),
+    logLabel: `receipt.pdf (${reference})`,
+  });
 }

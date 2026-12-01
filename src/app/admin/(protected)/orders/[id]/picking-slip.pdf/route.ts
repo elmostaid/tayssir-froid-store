@@ -1,20 +1,12 @@
 import { NextResponse } from "next/server";
-import { renderToBuffer } from "@react-pdf/renderer";
 import { getAdminUser } from "@/lib/auth/requireAdmin";
 import { getAdminOrderById, getAdminOrderItems } from "@/lib/queries/adminOrders";
-import { registerPdfFonts } from "@/lib/pdf/theme";
-import { PickingSlipDocument } from "@/lib/pdf/PickingSlipDocument";
-import { wrapHtmlDocument } from "@/lib/pdf/htmlFallback";
 import { buildPickingSlipBodyHtml } from "@/lib/pdf/pickingSlipHtml";
-import type { AdminOrderDetail, AdminOrderItem } from "@/lib/queries/adminOrders";
-
-function pickingSlipHtmlFallback(order: AdminOrderDetail, items: AdminOrderItem[]): string {
-  return wrapHtmlDocument(`بون تحضير ${order.orderNumber}`, buildPickingSlipBodyHtml(order, items), {
-    mode: "fallback",
-  });
-}
+import { renderDocumentPdf } from "@/lib/pdf/pdfResponse";
 
 export const runtime = "nodejs";
+// أول طلب فدالة باردة كيقلّع Chromium (بضع ثواني)؛ الطلبات الموالية سريعة.
+export const maxDuration = 60;
 
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   const admin = await getAdminUser();
@@ -28,32 +20,18 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
     return NextResponse.json({ error: "معرّف طلب غير صالح." }, { status: 400 });
   }
 
+  // كيتقراو من القاعدة مع كل طلب: أي تعديل فبيانات الزبون ولا ملاحظة البون
+  // كيبان فالملف مباشرة.
   const order = await getAdminOrderById(orderId);
   if (!order) {
     return NextResponse.json({ error: "الطلب غير موجود." }, { status: 404 });
   }
   const items = await getAdminOrderItems(orderId);
 
-  try {
-    registerPdfFonts();
-    const buffer = await renderToBuffer(PickingSlipDocument({ order, items }));
-
-    return new NextResponse(new Uint8Array(buffer), {
-      headers: {
-        "Content-Type": "application/pdf",
-        "Content-Disposition": `inline; filename="order-${order.orderNumber}-picking.pdf"`,
-        "Cache-Control": "private, no-store",
-      },
-    });
-  } catch (error) {
-    // مكتبة توليد PDF قد تنهار مع نصوص عربية عادية (قصيرة أو طويلة، حسب
-    // العرض الدقيق وقت التخطيط وليس حسب طول النص نفسه — خطأ حقيقي داخل
-    // محرك ترتيب النصوص فيها، تكرَّر مع أغلب أسماء منتجات عربية واقعية
-    // أثناء الاختبار) — نعرض بديلاً HTML بدل رمي خطأ 500 خام، حتى يبقى
-    // بون التحضير قابلاً للعرض والطباعة دائماً.
-    console.error("picking-slip.pdf: فشل توليد PDF، التراجع إلى HTML", orderId, error);
-    return new NextResponse(pickingSlipHtmlFallback(order, items), {
-      headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "private, no-store" },
-    });
-  }
+  return renderDocumentPdf({
+    title: `بون تحضير ${order.orderNumber}`,
+    filename: `order-${order.orderNumber}-picking.pdf`,
+    buildBody: (logoSrc) => buildPickingSlipBodyHtml(order, items, { logoSrc }),
+    logLabel: `picking-slip.pdf (${orderId})`,
+  });
 }

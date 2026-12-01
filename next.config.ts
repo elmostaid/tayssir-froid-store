@@ -27,18 +27,23 @@ function supabaseStorageRemotePattern(): NonNullable<NextConfig["images"]>["remo
 const nextConfig: NextConfig = {
   // قارئ فواتير التوصيل (pdfjs-dist) يُحمَّل بـrequire عادي على الخادم بدل
   // تجميعه: الحزمة تحمّل وحدة الـworker ديناميكياً، والتجميع يكسر ذلك.
-  serverExternalPackages: ["pdfjs-dist"],
-  // مسارات توليد PDF (بون التحضير ووصل الزبون) تقرأ ملفات الخط العربي محلياً
-  // عبر path.join(process.cwd(), ...) وقت التشغيل بدل import ثابت، وقد لا
-  // يكتشفها تتبّع الملفات التلقائي لـVercel دائماً — نضمن تضمينها صراحةً.
+  // توليد PDF (البون والوصل): puppeteer-core و@sparticuz/chromium حتى هما
+  // بلا تجميع — chromium كيفك ملف المتصفح المضغوط من bin/ وقت التشغيل.
+  serverExternalPackages: ["pdfjs-dist", "puppeteer-core", "@sparticuz/chromium"],
+  // مسارات توليد PDF كتقرا الخط واللوغو بـpath.join(process.cwd(), ...) وقت
+  // التشغيل، والمتصفح المضغوط (bin/) ما كيتلقاش بالتتبّع التلقائي — كنضمنو
+  // تضمينهم صراحةً، غير فهاد جوج الدوال. المفاتيح globs (picomatch): «[id]»
+  // بلا escape كيتقرا مجموعة حروف وما كيطابق حتى مسار.
   outputFileTracingIncludes: {
-    "/admin/orders/[id]/picking-slip.pdf": [
+    "/admin/**/orders/\\[id\\]/picking-slip.pdf": [
       "./src/lib/pdf/fonts/**/*",
       "./public/brand/**/*",
+      "./node_modules/@sparticuz/chromium/bin/**/*",
     ],
-    "/order/[reference]/receipt.pdf": [
+    "/order/\\[reference\\]/receipt.pdf": [
       "./src/lib/pdf/fonts/**/*",
       "./public/brand/**/*",
+      "./node_modules/@sparticuz/chromium/bin/**/*",
     ],
   },
   images: {

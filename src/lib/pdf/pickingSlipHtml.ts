@@ -8,17 +8,22 @@ import type { AdminOrderDetail, AdminOrderItem } from "@/lib/queries/adminOrders
 // المحتوى المشترك لبون التحضير (HTML)، يُستعمل في مكانين: بديل HTML عند فشل
 // توليد PDF، وصفحة الطباعة المباشرة في لوحة الإدارة — نفس البيانات بالضبط
 // في كلا المكانين حتى لا يختلف ما يُطبَع عمّا يُنزَّل كـPDF.
-export function buildPickingSlipBodyHtml(order: AdminOrderDetail, items: AdminOrderItem[]): string {
+export function buildPickingSlipBodyHtml(
+  order: AdminOrderDetail,
+  items: AdminOrderItem[],
+  // ملف PDF ما كيطلب حتى رابط (الشبكة مسدودة فـhtmlToPdf): اللوغو كيجي data:.
+  options: { logoSrc?: string } = {}
+): string {
   const rows = items
     .map((item) => {
       const { productName, variantName } = splitProductNameSnapshot(item.productNameSnapshot);
       return `<tr>
         <td class="picking-emphasis">${escapeHtml(productName)}</td>
-        <td>${escapeHtml(item.skuSnapshot)}</td>
+        <td class="nowrap">${escapeHtml(item.skuSnapshot)}</td>
         <td>${escapeHtml(variantName ?? "")}</td>
         <td class="picking-emphasis">${item.quantity}</td>
-        <td>${escapeHtml(formatMad(item.unitPriceSnapshot))}</td>
-        <td>${escapeHtml(formatMad(item.lineTotal))}</td>
+        <td class="nowrap">${escapeHtml(formatMad(item.unitPriceSnapshot))}</td>
+        <td class="nowrap">${escapeHtml(formatMad(item.lineTotal))}</td>
         <td>[ ]</td>
       </tr>`;
     })
@@ -26,7 +31,7 @@ export function buildPickingSlipBodyHtml(order: AdminOrderDetail, items: AdminOr
 
   return `
     <div class="letterhead">
-      <img src="/brand/logo-tayssir-froid.png" alt="Tayssir Froid" class="logo" />
+      <img src="${options.logoSrc ?? "/brand/logo-tayssir-froid.png"}" alt="Tayssir Froid" class="logo" />
       <div class="title-block">
         <h1>بون تحضير الطلب</h1>
         <p class="order-number">${escapeHtml(order.orderNumber)}</p>
@@ -38,7 +43,7 @@ export function buildPickingSlipBodyHtml(order: AdminOrderDetail, items: AdminOr
     <div class="field"><span>رقم الهاتف</span><span>${escapeHtml(order.customerPhone)}</span></div>
     <div class="field"><span>المدينة</span><span>${escapeHtml(order.customerCity)}</span></div>
     <div class="field"><span>العنوان</span><span>${escapeHtml(displayCustomerAddress(order.customerAddress))}</span></div>
-    ${order.customerNotes ? `<div class="field"><span>ملاحظة الزبون</span><span>${escapeHtml(order.customerNotes)}</span></div>` : ""}
+    ${order.customerNotes ? `<div class="field multiline"><span>ملاحظة الزبون</span><span>${escapeHtml(order.customerNotes)}</span></div>` : ""}
     <table>
       <thead><tr><th>المنتج</th><th>SKU</th><th>المتغير</th><th>الكمية</th><th>ثمن الوحدة</th><th>المجموع</th><th>✓</th></tr></thead>
       <tbody>${rows}</tbody>
