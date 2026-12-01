@@ -18,6 +18,7 @@ import { revalidateCatalog } from "@/lib/queries/catalogCache";
 import { createManualOrder } from "@/lib/orders/createManualOrder";
 import { convertWhatsappLeadToOrder } from "@/lib/orders/convertWhatsappLead";
 import { updateOrderLines } from "@/lib/orders/updateOrderLines";
+import { updateOrderCustomer } from "@/lib/orders/updateOrderCustomer";
 import { isManualOrderSource } from "@/lib/orders/orderSource";
 import type { LineRequest } from "@/lib/orders/resolveLines";
 import type { CreateOrderFieldError } from "@/lib/orders/types";
@@ -853,3 +854,54 @@ export async function updateCartonCount(
   revalidatePath("/admin/settlements");
   return { error: null };
 }
+
+export type OrderCustomerState = {
+  error: string | null;
+  fieldErrors: Record<string, string>;
+  /** يزيد مع كل حفظ ناجح — الواجهة كتسدّ النموذج ملي كيتبدل. */
+  savedAt: number | null;
+};
+
+/**
+ * «تعديل بيانات الزبون» من صفحة الطلبية: الاسم والهاتف والمدينة والعنوان فقط.
+ * انظر lib/orders/updateOrderCustomer.ts — لا حالة، لا سطور، لا مخزون، لا Meta.
+ * متاح لكل مستعمل فلوحة الإدارة (بحال الملاحظة الداخلية): السجل كيكتب شكون عدّل.
+ */
+export async function updateOrderCustomerAction(
+  _prevState: OrderCustomerState,
+  formData: FormData
+): Promise<OrderCustomerState> {
+  const admin = await getAdminUser();
+  if (!admin) return { error: "غير مصرَّح بهذا الإجراء.", fieldErrors: {}, savedAt: null };
+
+  const orderId = Number(formData.get("orderId"));
+  if (!Number.isInteger(orderId) || orderId <= 0) {
+    return { error: "الطلب غير موجود.", fieldErrors: {}, savedAt: null };
+  }
+
+  let result: Awaited<ReturnType<typeof updateOrderCustomer>>;
+  try {
+    result = await updateOrderCustomer({
+      orderId,
+      fullName: String(formData.get("fullName") ?? ""),
+      phone: String(formData.get("phone") ?? ""),
+      city: String(formData.get("city") ?? ""),
+      address: String(formData.get("address") ?? ""),
+      actor: admin.email,
+    });
+  } catch (error) {
+    console.error("updateOrderCustomerAction", error);
+    return { error: "تعذّر الحفظ. عاود المحاولة.", fieldErrors: {}, savedAt: null };
+  }
+
+  if (!result.ok) {
+    const fieldErrors = Object.fromEntries(result.errors.map((e) => [e.field, e.message]));
+    return { error: fieldErrors.general ?? null, fieldErrors, savedAt: null };
+  }
+
+  revalidatePath(`/admin/orders/${orderId}`);
+  revalidatePath("/admin/orders");
+  revalidatePath("/admin/customers");
+  return { error: null, fieldErrors: {}, savedAt: Date.now() };
+}
+

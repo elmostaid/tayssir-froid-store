@@ -1,4 +1,3 @@
-import { displayCustomerAddress } from "@/lib/orders/customerAddress";
 import { describeTouch } from "@/lib/attribution/types";
 import Link from "@/components/Link";
 import { notFound, redirect } from "next/navigation";
@@ -24,6 +23,7 @@ import { CopyBonButton } from "@/components/admin/CopyBonButton";
 import { DeleteOrderButton } from "@/components/admin/DeleteOrderButton";
 import { RetryPurchaseButton } from "@/components/admin/RetryPurchaseButton";
 import { CopyDeliveryInfoButton } from "@/components/admin/CopyDeliveryInfoButton";
+import { CustomerInfoCard } from "@/components/admin/CustomerInfoCard";
 import { OrderProfitPanel } from "@/components/admin/OrderProfitPanel";
 import { CarrierSettlementNote } from "@/components/admin/settlements/CarrierSettlementNote";
 import { getOrderSettlement } from "@/lib/settlements/settlementStore";
@@ -128,39 +128,15 @@ export default async function AdminOrderDetailPage({ params }: Props) {
         </div>
       </div>
 
-      <div className="mt-4 rounded-xl border border-neutral-200 bg-white p-4">
-        <h2 className="text-sm font-semibold text-neutral-800">بيانات الزبون</h2>
-        <dl className="mt-2 grid grid-cols-2 gap-2 text-sm">
-          <div>
-            <dt className="text-neutral-500">الاسم</dt>
-            <dd className="font-medium text-neutral-800">{order.customerName}</dd>
-          </div>
-          <div>
-            <dt className="text-neutral-500">الهاتف</dt>
-            <dd dir="ltr" className="font-medium text-neutral-800">{order.customerPhone}</dd>
-          </div>
-          <div>
-            <dt className="text-neutral-500">المدينة</dt>
-            <dd className="font-medium text-neutral-800">{order.customerCity}</dd>
-          </div>
-          <div>
-            <dt className="text-neutral-500">التاريخ والساعة</dt>
-            <dd className="font-medium text-neutral-800">
-              {new Date(order.createdAt).toLocaleString("ar-MA")}
-            </dd>
-          </div>
-          <div className="col-span-2">
-            <dt className="text-neutral-500">العنوان</dt>
-            <dd className="font-medium text-neutral-800">{displayCustomerAddress(order.customerAddress)}</dd>
-          </div>
-          {order.customerNotes && (
-            <div className="col-span-2">
-              <dt className="text-neutral-500">ملاحظة الزبون</dt>
-              <dd className="font-medium text-neutral-800">{order.customerNotes}</dd>
-            </div>
-          )}
-        </dl>
-      </div>
+      <CustomerInfoCard
+        orderId={order.id}
+        customerName={order.customerName}
+        customerPhone={order.customerPhone}
+        customerCity={order.customerCity}
+        customerAddress={order.customerAddress}
+        customerNotes={order.customerNotes}
+        createdAt={new Date(order.createdAt).toISOString()}
+      />
 
       {/* من أين جاء هذا الزبون. يظهر فقط حين يكون معروفاً: طلبات ما قبل
           تفعيل النسب وطلبات واتساب لا تحمل مصدراً، ولا نخترع لها واحداً. */}
