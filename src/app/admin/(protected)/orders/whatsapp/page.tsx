@@ -101,10 +101,11 @@ export default async function WhatsappLeadsPage({ searchParams }: Props) {
                 /* نفس سبب لائحة الطلبات: صفٌّ من لائحة، لا يُفتح منها إلا
                    القليل، وجلبها كلها مسبقاً يُكلّف نداء مصادقة لكل صفّ. */
                 prefetch={false}
-                className="flex items-center justify-between gap-3 p-4"
+                className="flex items-start justify-between gap-3 p-4"
               >
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
+                <div className="min-w-0 flex-1">
+                  {/* flex-wrap: على الهاتف الشارات كتنزل لسطر جديد بدل ما تركب على الثمن. */}
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                     <span dir="ltr" className="font-mono text-sm font-semibold text-neutral-800">
                       {lead.reference}
                     </span>

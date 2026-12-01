@@ -220,6 +220,9 @@ export function CartWhatsAppButton({
             <p className="mt-1 text-sm text-neutral-600">
               باش نتاصلو بيك ونأكدو الطلبية، حتى إلا ما وصلاتناش الرسالة.
             </p>
+            <p className="mt-1 text-xs text-neutral-500">
+              رقمك كنستعملوه غير باش نتواصلو معاك على هاد الطلبية.
+            </p>
             <label htmlFor="wa-customer-phone" className="sr-only">
               رقم الهاتف
             </label>

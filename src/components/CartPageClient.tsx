@@ -12,7 +12,7 @@ import {
   DELIVERY_COST_TIMING,
   deliveryStatusLabel,
 } from "@/lib/delivery";
-import { CartWhatsAppButton } from "@/components/CartWhatsAppButton";
+import { CartQuestionWhatsAppLink } from "@/components/CartQuestionWhatsAppLink";
 
 export function CartPageClient({
   whatsappNumber,
@@ -234,7 +234,7 @@ export function CartPageClient({
 
           {/* مفصول بخطّ عن مسار الطلب عمداً: هذا للسؤال، لا للشراء. */}
           <div className="mt-2 border-t border-neutral-200 pt-3 text-center">
-            <CartWhatsAppButton
+            <CartQuestionWhatsAppLink
               whatsappNumber={whatsappNumber}
               storeName={storeName}
               label="عندك سؤال على هاد المنتجات؟ راسلنا على واتساب"
