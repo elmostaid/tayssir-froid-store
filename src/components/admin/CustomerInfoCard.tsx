@@ -19,7 +19,6 @@ export function CustomerInfoCard({
   customerPhone,
   customerCity,
   customerAddress,
-  customerNotes,
   createdAt,
 }: {
   orderId: number;
@@ -27,7 +26,6 @@ export function CustomerInfoCard({
   customerPhone: string;
   customerCity: string;
   customerAddress: string | null;
-  customerNotes: string | null;
   createdAt: string;
 }) {
   // النموذج مفتوح من بعد ما تضغط «تعديل»، وكيتسدّ وحدو ملي كيوصل جواب حفظ
@@ -100,12 +98,6 @@ export function CustomerInfoCard({
             <dt className="text-neutral-500">العنوان</dt>
             <dd className="font-medium text-neutral-800">{displayCustomerAddress(customerAddress)}</dd>
           </div>
-          {customerNotes && (
-            <div className="col-span-2">
-              <dt className="text-neutral-500">ملاحظة الزبون</dt>
-              <dd className="font-medium text-neutral-800">{customerNotes}</dd>
-            </div>
-          )}
         </dl>
       ) : (
         // كل فتحة كتبدا من القيم الحالية (open)، ماشي من كتابة ملغاة قبل.

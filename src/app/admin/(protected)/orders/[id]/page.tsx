@@ -24,6 +24,7 @@ import { DeleteOrderButton } from "@/components/admin/DeleteOrderButton";
 import { RetryPurchaseButton } from "@/components/admin/RetryPurchaseButton";
 import { CopyDeliveryInfoButton } from "@/components/admin/CopyDeliveryInfoButton";
 import { CustomerInfoCard } from "@/components/admin/CustomerInfoCard";
+import { BonNoteCard } from "@/components/admin/BonNoteCard";
 import { OrderProfitPanel } from "@/components/admin/OrderProfitPanel";
 import { CarrierSettlementNote } from "@/components/admin/settlements/CarrierSettlementNote";
 import { getOrderSettlement } from "@/lib/settlements/settlementStore";
@@ -134,9 +135,12 @@ export default async function AdminOrderDetailPage({ params }: Props) {
         customerPhone={order.customerPhone}
         customerCity={order.customerCity}
         customerAddress={order.customerAddress}
-        customerNotes={order.customerNotes}
         createdAt={new Date(order.createdAt).toISOString()}
       />
+
+      {/* ملاحظة البون (customer_notes) — كانت كتبان داخل بطاقة الزبون، دابا
+          عندها بطاقتها مع زر التعديل، باش ما تتعاودش جوج مرات. */}
+      <BonNoteCard orderId={order.id} note={order.customerNotes} />
 
       {/* من أين جاء هذا الزبون. يظهر فقط حين يكون معروفاً: طلبات ما قبل
           تفعيل النسب وطلبات واتساب لا تحمل مصدراً، ولا نخترع لها واحداً. */}

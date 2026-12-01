@@ -19,6 +19,7 @@ import { createManualOrder } from "@/lib/orders/createManualOrder";
 import { convertWhatsappLeadToOrder } from "@/lib/orders/convertWhatsappLead";
 import { updateOrderLines } from "@/lib/orders/updateOrderLines";
 import { updateOrderCustomer } from "@/lib/orders/updateOrderCustomer";
+import { updateOrderBonNote } from "@/lib/orders/updateOrderBonNote";
 import { isManualOrderSource } from "@/lib/orders/orderSource";
 import type { LineRequest } from "@/lib/orders/resolveLines";
 import type { CreateOrderFieldError } from "@/lib/orders/types";
@@ -903,5 +904,32 @@ export async function updateOrderCustomerAction(
   revalidatePath("/admin/orders");
   revalidatePath("/admin/customers");
   return { error: null, fieldErrors: {}, savedAt: Date.now() };
+}
+
+export type BonNoteState = { error: string | null; savedAt: number | null };
+
+/**
+ * «تعديل ملاحظة البون»: نفس orders.customer_notes اللي كيبان فالبون. إضافة،
+ * تعديل ولا حذف (خانة فارغة). انظر lib/orders/updateOrderBonNote.ts — لا حالة،
+ * لا سطور، لا مخزون، لا Meta. متاح لكل مستعمل فلوحة الإدارة، والسجل كيكتب شكون.
+ */
+export async function updateBonNoteAction(_prev: BonNoteState, formData: FormData): Promise<BonNoteState> {
+  const admin = await getAdminUser();
+  if (!admin) return { error: "غير مصرَّح بهذا الإجراء.", savedAt: null };
+
+  const orderId = Number(formData.get("orderId"));
+  if (!Number.isInteger(orderId) || orderId <= 0) return { error: "الطلب غير موجود.", savedAt: null };
+
+  let result: Awaited<ReturnType<typeof updateOrderBonNote>>;
+  try {
+    result = await updateOrderBonNote({ orderId, note: String(formData.get("note") ?? ""), actor: admin.email });
+  } catch (error) {
+    console.error("updateBonNoteAction", error);
+    return { error: "تعذّر الحفظ. عاود المحاولة.", savedAt: null };
+  }
+  if (!result.ok) return { error: result.error, savedAt: null };
+
+  revalidatePath(`/admin/orders/${orderId}`);
+  return { error: null, savedAt: Date.now() };
 }
 
