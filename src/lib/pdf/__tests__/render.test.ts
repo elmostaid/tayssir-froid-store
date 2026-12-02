@@ -293,7 +293,7 @@ describe("بون الطلبية PDF (الإصلاح الخامس)", () => {
     ["main", 62, 3],
     ["work", 15, 1],
     ["work", 30, 2],
-    ["work", 62, 4], // مربعات 5.5 ملم كتطوّل السطر
+    ["work", 62, 3],
   ] as const) {
     test(`${copy} · ${n} منتج: ${expectedPages} صفحة، كل منتج مرة وحدة، رأس الجدول وترقيم «k / ${expectedPages}» فكل صفحة، بلا صفحة فارغة`, async () => {
       const { order, items, subtotal } = catalogOrder(n);

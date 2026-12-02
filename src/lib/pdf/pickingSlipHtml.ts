@@ -58,7 +58,7 @@ export function buildPickingSlipBodyHtml(
       </section>`
     : "";
 
-  return `
+  return `<div class="slip${work ? " work" : ""}">
     ${buildLetterhead({
       logoSrc: options.logoSrc ?? "/brand/logo-tayssir-froid.png",
       title: "بون الطلبية",
@@ -104,5 +104,5 @@ export function buildPickingSlipBodyHtml(
       </div>
       <p class="note">طريقة الدفع: الدفع عند الاستلام. شكراً لثقتكم في Tayssir Froid.</p>
     </div>
-  `;
+  </div>`;
 }

@@ -64,6 +64,10 @@ const SHARED_STYLES = `
   .check { width: 34px; text-align: center; }
   .box { display: inline-block; width: 5.5mm; height: 5.5mm; border: 1.5px solid #292524; border-radius: 3px; background: #fff; vertical-align: middle; }
   .items-summary { margin-top: 4px; font-size: 11px; color: #737373; }
+  /* نسخة التجهيز: عمود المربعات زايد، فالسطر شوية أضيق باش تبقى فنفس عدد الصفحات. */
+  .slip.work th, .slip.work td { padding: 4px 6px; }
+  .slip.work td.name { font-size: 14px; }
+  .slip.work td.money, .slip.work td.nowrap { font-size: 12px; }
 
   /* الحسابات الأصلية: المبلغ النهائي كبير بالبرتقالي. ديما مجموعين مع المراجعة. */
   .bottom { break-inside: avoid; page-break-inside: avoid; }
