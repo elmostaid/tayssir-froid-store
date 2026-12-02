@@ -63,7 +63,7 @@ const SHARED_STYLES = `
   td.nowrap, td.money { white-space: nowrap; }
   .check { width: 34px; text-align: center; }
   .box { display: inline-block; width: 5.5mm; height: 5.5mm; border: 1.5px solid #292524; border-radius: 3px; background: #fff; vertical-align: middle; }
-  .items-summary { margin-top: 4px; font-size: 11px; color: #737373; }
+  .items-summary { margin-top: 5px; font-size: 13px; font-weight: bold; color: #292524; }
   /* نسخة التجهيز: عمود المربعات زايد، فالسطر شوية أضيق باش تبقى فنفس عدد الصفحات. */
   .slip.work th, .slip.work td { padding: 4px 6px; }
   .slip.work td.name { font-size: 14px; }
@@ -96,7 +96,7 @@ const SHARED_STYLES = `
 /** رقم الطلبية وترقيم الصفحات أسفل كل صفحة (CSS page margin boxes). */
 function pageFooterCss(label: string): string {
   const safe = label.replace(/[^\w\- ]/g, "");
-  return `@page { @bottom-center { content: "${safe}   ·   " counter(page) " / " counter(pages); direction: ltr; font-family: "PdfSans", "Segoe UI", Tahoma, Arial, sans-serif; font-size: 9px; color: #a3a3a3; } }`;
+  return `@page { @bottom-center { content: "${safe}   ·   " counter(page) " / " counter(pages); direction: ltr; font-family: "PdfSans", "Segoe UI", Tahoma, Arial, sans-serif; font-size: 11px; font-weight: 600; color: #525252; } }`;
 }
 
 // نُستعمل في مكانين: (1) بديل عند فشل توليد PDF (banner تنبيه)، و(2) صفحة
