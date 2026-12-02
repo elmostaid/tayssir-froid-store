@@ -26,17 +26,17 @@ import type { Browser } from "puppeteer-core";
  * ## الأمان
  *
  * - المحتوى كيتكتب بـsetContent، والشبكة مسدودة كاملة: أي طلب (صورة، خط،
- *   رابط) كيترفض غير data: — الخطوط واللوغو مدمجين فالـHTML.
+ *   رابط) كيترفض غير data: — الخطوط والأيقونة مدمجين فالـHTML.
  * - والو ما كيتحفظ: الملف كيتولّد فالذاكرة وكيتصيفط للي طلبو.
  */
 
 const FONTS_DIR = path.join(process.cwd(), "src/lib/pdf/fonts");
-const LOGO_FILE = path.join(process.cwd(), "public/brand/logo-tayssir-froid.png");
+const ICON_FILE = path.join(process.cwd(), "public/brand/icon-snowflake.png");
 
-let assetsCache: { fontCss: string; logoDataUri: string } | null = null;
+let assetsCache: { fontCss: string; iconDataUri: string } | null = null;
 
-/** الخطوط (IBM Plex Sans Arabic، OFL) واللوغو كـdata: — بلا أي طلب شبكة. */
-export function pdfAssets(): { fontCss: string; logoDataUri: string } {
+/** الخطوط (IBM Plex Sans Arabic، OFL) وأيقونة الشعار كـdata: — بلا أي طلب شبكة. */
+export function pdfAssets(): { fontCss: string; iconDataUri: string } {
   if (assetsCache) return assetsCache;
   const font = (file: string) => readFileSync(path.join(FONTS_DIR, file)).toString("base64");
   const fontCss = `
@@ -45,8 +45,8 @@ export function pdfAssets(): { fontCss: string; logoDataUri: string } {
     @font-face { font-family: "PdfSans"; font-weight: 700; font-style: normal;
       src: url(data:font/ttf;base64,${font("IBMPlexSansArabic-Bold.ttf")}) format("truetype"); }
   `;
-  const logoDataUri = `data:image/png;base64,${readFileSync(LOGO_FILE).toString("base64")}`;
-  assetsCache = { fontCss, logoDataUri };
+  const iconDataUri = `data:image/png;base64,${readFileSync(ICON_FILE).toString("base64")}`;
+  assetsCache = { fontCss, iconDataUri };
   return assetsCache;
 }
 

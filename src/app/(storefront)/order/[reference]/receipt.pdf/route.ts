@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getOrderByPublicReference, getOrderItemsByPublicReference } from "@/lib/queries/orders";
 import { buildCustomerReceiptBodyHtml } from "@/lib/pdf/customerReceiptHtml";
 import { renderDocumentPdf } from "@/lib/pdf/pdfResponse";
+import { getStoreContact } from "@/lib/pdf/storeContact";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -18,12 +19,13 @@ export async function GET(
   if (!order) {
     return NextResponse.json({ error: "الطلب غير موجود." }, { status: 404 });
   }
-  const items = await getOrderItemsByPublicReference(reference);
+  const [items, contact] = await Promise.all([getOrderItemsByPublicReference(reference), getStoreContact()]);
 
   return renderDocumentPdf({
     title: `وصل الطلب ${order.publicReference}`,
     filename: `order-${order.publicReference}-receipt.pdf`,
-    buildBody: (logoSrc) => buildCustomerReceiptBodyHtml(order, items, { logoSrc }),
+    buildBody: (iconSrc) => buildCustomerReceiptBodyHtml(order, items, { iconSrc, contact }),
+    pageLabel: order.publicReference,
     logLabel: `receipt.pdf (${reference})`,
   });
 }

@@ -5,10 +5,13 @@ import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { sql } from "@/lib/db";
 import { htmlToPdf, pdfAssets } from "@/lib/pdf/htmlToPdf";
 import { wrapHtmlDocument } from "@/lib/pdf/htmlFallback";
-import { buildPickingSlipBodyHtml } from "@/lib/pdf/pickingSlipHtml";
+import { buildPickingSlipBodyHtml, type SlipCopy } from "@/lib/pdf/pickingSlipHtml";
+import { storeContactFromSettings } from "@/lib/pdf/docParts";
+import { CATALOG_LINES } from "./catalogFixtures";
 import { buildCustomerReceiptBodyHtml } from "@/lib/pdf/customerReceiptHtml";
 import { ORDER_STATUS_LABELS } from "@/lib/orders/orderStatus";
 import type { AdminOrderDetail, AdminOrderItem } from "@/lib/queries/adminOrders";
+import type { OrderSummary } from "@/lib/queries/orders";
 
 /**
  * البون ووصل الزبون كـPDF حقيقي (Chromium) — 2026-12-01.
@@ -75,26 +78,30 @@ function logicalText(items: TextItem[]): string {
 }
 
 /** بلا فراغات: pdfjs كيقسم السطر لقطع، والمقارنة كتكون على تسلسل الحروف. */
-const squash = (s: string) => s.normalize("NFKC").replace(/\s+/g, "");
+// بلا فراغات وبلا حركات (الشدة والفتحة… كيترتبو بشكل مختلف فالاستخراج).
+const squash = (s: string) => s.normalize("NFKC").replace(/[\u064B-\u0652\u0640]/g, "").replace(/\s+/g, "");
 
 /**
- * الخط كيربط «حرف + ر» و«حرف + ى» فglyph واحد (rlig — شكل الخط الأصلي، ما
+ * الخط كيربط «حرف + ر» و«حرف + ى/ي» فglyph واحد (rlig — شكل الخط الأصلي، ما
  * كنطفيوهش: تطفيه كيبدّل شكل 536 من 1900 كلمة)، وSkia كيكتب نصو فالملف مقلوب
  * («تحضري»). الشكل المطبوع صحيح؛ غير النص المنسوخ كيتبدل. فالمقارنة كنقبلو
  * الترتيبين لهاد الزوج بالضبط، وكل شي آخر خاصو يكون بالترتيب.
  */
 function wordPattern(word: string): RegExp {
   const esc = (c: string) => c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const chars = [...word];
-  let out = "";
-  for (let i = 0; i < chars.length; i++) {
+  const chars = [...squash(word)];
+  // كل الصيغ الممكنة: أي زوج «حرف + ر/ى/ي» يقدر يكون مقلوب (بلا تداخل).
+  const forms: string[] = [];
+  const walk = (i: number, acc: string) => {
+    if (i >= chars.length) return void forms.push(acc);
     const next = chars[i + 1];
-    if ((next === "ر" || next === "ى") && chars[i] !== next && /[\u0600-\u06FF]/.test(chars[i])) {
-      out += `(?:${esc(chars[i])}${next}|${next}${esc(chars[i])})`;
-      i++;
-    } else out += esc(chars[i]);
-  }
-  return new RegExp(out, "u");
+    walk(i + 1, acc + esc(chars[i]));
+    if ((next === "ر" || next === "ى" || next === "ي") && chars[i] !== next && /[\u0600-\u06FF]/.test(chars[i])) {
+      walk(i + 2, acc + esc(next) + esc(chars[i]));
+    }
+  };
+  walk(0, "");
+  return new RegExp(forms.join("|"), "u");
 }
 
 /**
@@ -121,13 +128,16 @@ function saveSample(name: string, pdf: Buffer) {
   writeFileSync(path.join(dir, name), pdf);
 }
 
-async function slipPdf(order: AdminOrderDetail, items: AdminOrderItem[]) {
-  const { fontCss, logoDataUri } = pdfAssets();
+const CONTACT = storeContactFromSettings("+212722083458");
+
+async function slipPdf(order: AdminOrderDetail, items: AdminOrderItem[], copy: SlipCopy = "work") {
+  const { fontCss, iconDataUri } = pdfAssets();
   return htmlToPdf(
-    wrapHtmlDocument(`بون تحضير ${order.orderNumber}`, buildPickingSlipBodyHtml(order, items, { logoSrc: logoDataUri }), {
-      mode: "pdf",
-      fontCss,
-    })
+    wrapHtmlDocument(
+      `بون الطلبية ${order.orderNumber}`,
+      buildPickingSlipBodyHtml(order, items, { iconSrc: iconDataUri, contact: CONTACT, copy }),
+      { mode: "pdf", fontCss, pageLabel: order.orderNumber }
+    )
   );
 }
 
@@ -184,26 +194,24 @@ const smallItems = [
   item(3, "كابل نحاس 1/4 (15 متر)", "TF-CU-014", 70, 1),
 ];
 
-const NAMES = [
-  "غاز تبريد R32 — 9 كلغ",
-  "Compresseur Tecumseh AE4440Y",
-  "تيليكوموند مكيف Carrier أصلي",
-  "Condensateur 35µF 450V",
-  "مروحة مكيف داخلية 220V",
-  "Thermostat Ranco K50 (réfrigérateur)",
-  "أنبوب نحاس 3/8 — لفة 15 م",
-  "Détendeur thermostatique Danfoss TN2",
-];
+/** طلبية من n منتج من الكتالوج الحقيقي (أسماء طويلة وقصيرة، بعضها بمتغير). */
+function catalogOrder(n: number, extra: Partial<AdminOrderDetail> = {}) {
+  const items = CATALOG_LINES.slice(0, n).map((line, i) =>
+    item(i + 1, line.variant ? `${line.name} — ${line.variant}` : line.name, line.sku, [12.5, 35, 80, 4, 150, 22][i % 6], [1, 2, 3, 10, 1, 5][i % 6])
+  );
+  const subtotal = items.reduce((sum, it) => sum + Number(it.lineTotal), 0);
+  return {
+    order: { ...baseOrder, itemsSubtotal: subtotal.toFixed(2), deliveryFee: "45.00", finalTotal: (subtotal + 45).toFixed(2), ...extra },
+    items,
+    subtotal,
+  };
+}
+const mad = (n: number) => new Intl.NumberFormat("ar-MA", { minimumFractionDigits: 2 }).format(n);
 
-const bigItems = Array.from({ length: 62 }, (_, i) =>
-  item(i + 1, `${NAMES[i % NAMES.length]} ${i + 1}`, `TF-BIG-${String(i + 1).padStart(3, "0")}`, 10 + i, (i % 4) + 1)
-);
-const bigSubtotal = bigItems.reduce((s, it) => s + Number(it.lineTotal), 0);
-
-describe("بون التحضير PDF", () => {
-  test("طلبية صغيرة: PDF حقيقي A4، فيه كل المعلومات والمجاميع، بلا ثمن الشراء", async () => {
+describe("بون الطلبية PDF (الإصلاح الخامس)", () => {
+  test("طلبية صغيرة (3): صفحة A4 وحدة، الرأس كامل، المجاميع، وبلا أي معلومة داخلية", async () => {
     const pdf = await slipPdf(baseOrder, smallItems);
-    saveSample("1-small-slip.pdf", pdf);
+    saveSample("01-small-3.pdf", pdf);
     expect(pdf.subarray(0, 5).toString()).toBe("%PDF-");
 
     const { pages, text } = await readPdf(pdf);
@@ -213,73 +221,102 @@ describe("بون التحضير PDF", () => {
 
     const t = squash(text);
     for (const s of [
-      "بون تحضير الطلب",
+      "بون الطلبية",
+      "رقم الطلبية",
       "TF-000123",
+      "07 22 08 34 58", // رقم المحل الرسمي (settings)
+      "www.tayssirfroid.com",
       "محمد العلمي",
       "0612345678",
       "مراكش",
       "حي المحاميد",
-      ORDER_STATUS_LABELS.confirmed,
       "TF-GAZ-410",
       "TF-AC-021",
       "TF-CU-014",
       "Télécommande climatiseur universelle",
       "غاز تبريد",
+      "11.3 كلغ", // المتغير فعمودو
       "285,00", // 95 × 3
       "435,00", // مجموع المنتجات
       "35,00", // التوصيل
       "470,00", // المبلغ عند الاستلام
+      "المراجعة النهائية",
+      "تم جمع جميع المنتجات بالكميات المطلوبة",
+      "عدد الكرطونات",
+      "اسم أو توقيع المجهز",
     ]) {
       expectHas(t, s);
     }
-    expect(t).not.toContain("977");
-    expect(t).not.toContain("988");
+    expect(t).toContain(squash("TF-000123 · 1 / 1")); // ترقيم الصفحات
+    for (const s of ["977", "988", "مستند داخلي", ORDER_STATUS_LABELS.confirmed]) expectHasNot(t, s);
   });
 
-  test("أكثر من 50 منتجاً: عدة صفحات، كل المنتجات كاينين، رأس الجدول كيتعاود، والمجموع صحيح", async () => {
-    const order = { ...baseOrder, itemsSubtotal: bigSubtotal.toFixed(2), deliveryFee: "60.00", finalTotal: (bigSubtotal + 60).toFixed(2) };
-    const pdf = await slipPdf(order, bigItems);
-    saveSample("2-62-items-slip.pdf", pdf);
-
-    const { pages, text } = await readPdf(pdf);
-    expect(pages.length).toBeGreaterThanOrEqual(3);
-    for (const p of pages) {
-      expect(p.width).toBeCloseTo(A4.width, 0);
-      expect(p.height).toBeCloseTo(A4.height, 0);
-    }
-    const t = squash(text);
-    // كل SKU مرة وحدة بالضبط: لا منتج ضاع، ولا سطر تقسم وتعاود.
-    for (const it of bigItems) {
-      expect(t.split(it.skuSnapshot).length - 1, it.skuSnapshot).toBe(1);
-    }
-    // رأس الجدول (SKU) فكل صفحة فيها منتجات.
-    const pagesWithItems = pages.filter((p) => p.text.includes("TF-BIG-"));
-    for (const p of pagesWithItems) expectHas(p.text, "الكمية");
-    expect(t).toContain(squash(new Intl.NumberFormat("ar-MA", { minimumFractionDigits: 2 }).format(bigSubtotal)));
-    expect(t).toContain(squash(new Intl.NumberFormat("ar-MA", { minimumFractionDigits: 2 }).format(bigSubtotal + 60)));
-    expect(t).not.toContain("977");
+  test("المربعات: واحد لكل منتج + 3 فالمراجعة؛ النسخة النظيفة للزبون بلاهم", () => {
+    const work = buildPickingSlipBodyHtml(baseOrder, smallItems);
+    expect(work.match(/class="box"/g)).toHaveLength(smallItems.length + 3);
+    const clean = buildPickingSlipBodyHtml(baseOrder, smallItems, { copy: "customer" });
+    expect(clean).not.toContain('class="box"');
+    expect(clean).not.toContain("المراجعة النهائية");
+    expect(clean).toContain("470,00");
+    // عمود المتغير كيبان غير إلى كان شي منتج عندو متغير.
+    expect(buildPickingSlipBodyHtml(baseOrder, smallItems.slice(1))).not.toContain("المتغير");
   });
 
-  test("ملاحظة طويلة بعدة أسطر: كل سطر كيبقى بوحدو، والنص ما كيتقطعش", async () => {
+  test("الملاحظة: إطار بارز فوق الجدول، كل الأسطر؛ وبلا ملاحظة ما كاينش الإطار", async () => {
     const note = [
       "كروة رقم 12 — المرجع LG-450",
       "Appeler avant la livraison SVP (après 17h)",
       "الباب الخلفي ديال المحل، حدا الفرّان",
-      "ما تحطش الكارطونة فالشمس، فيها غاز ✓",
+      "ما تحطش الكارطونة فالشمس، فيها غاز",
       "Total à encaisser : 470 DH — رقم 2",
       "سطر سادس طويل بزاف باش نتأكدو بلي النص كيتقاد على عرض الخانة بلا ما يخرج من الورقة ولا يتقطع فالوسط، حتى إلى كان فيه كلمات فرنسية بحال entretien et réparation des climatiseurs",
     ].join("\n");
     const pdf = await slipPdf({ ...baseOrder, customerNotes: note }, smallItems);
-    saveSample("3-long-note-slip.pdf", pdf);
+    saveSample("05-long-note.pdf", pdf);
+    const { pages, text } = await readPdf(pdf);
+    expect(pages).toHaveLength(1);
+    for (const line of note.split("\n")) expectHas(squash(text), line);
 
-    const { text } = await readPdf(pdf);
-    const t = squash(text);
-    for (const line of note.split("\n")) {
-      expectHas(t, line);
-    }
-    // كل سطر بدا فسطر جديد فالملف: الأسطر ما تجمعوش فسطر واحد.
     const html = buildPickingSlipBodyHtml({ ...baseOrder, customerNotes: note }, smallItems);
-    expect(html).toContain('class="field multiline"');
+    expect(html.indexOf('class="note-box"')).toBeGreaterThan(-1);
+    expect(html.indexOf('class="note-box"')).toBeLessThan(html.indexOf('<table class="items">'));
+    expect(buildPickingSlipBodyHtml({ ...baseOrder, customerNotes: "  " }, smallItems)).not.toContain("note-box");
+    expect(buildPickingSlipBodyHtml(baseOrder, smallItems)).not.toContain("note-box");
+  });
+
+  for (const [n, expectedPages] of [[15, 1], [30, 2], [62, 3]] as const) {
+    test(`${n} منتج: ${expectedPages} صفحة، كل منتج مرة وحدة، رأس الجدول وترقيم «k / ${expectedPages}» فكل صفحة، بلا صفحة فارغة`, async () => {
+      const { order, items, subtotal } = catalogOrder(n);
+      const pdf = await slipPdf(order, items);
+      saveSample(`0${n === 15 ? 2 : n === 30 ? 3 : 4}-${n}-items.pdf`, pdf);
+      const { pages, text } = await readPdf(pdf);
+      expect(pages).toHaveLength(expectedPages);
+      const t = squash(text);
+      for (const it of items) expect(t.split(it.skuSnapshot).length - 1, it.skuSnapshot).toBe(1);
+      pages.forEach((p, i) => {
+        expect(p.width).toBeCloseTo(A4.width, 0);
+        expect(p.height).toBeCloseTo(A4.height, 0);
+        expect(squash(p.text)).toContain(squash(`${order.orderNumber} · ${i + 1} / ${expectedPages}`));
+        // ما كاينش صفحة فارغة: كل صفحة فيها منتجات (برأس الجدول) ولا الحسابات.
+        const hasItems = items.some((it) => p.text.includes(it.skuSnapshot));
+        if (hasItems) expectHas(p.text, "الكمية");
+        expect(hasItems || contains(p.text, "مجموع المنتجات")).toBe(true);
+      });
+      expect(t).toContain(squash(mad(subtotal)));
+      expect(t).toContain(squash(mad(subtotal + 45)));
+      // النقطتين «:» كيتحركو مع اتجاه الكتابة: «مجموعالقطع:50» ولا «مجموعالقطع50:».
+      expect(t).toMatch(new RegExp(`مجموعالقطع:?${items.reduce((s, it) => s + it.quantity, 0)}(?!\\d)`));
+      expect(t).not.toContain("977");
+    });
+  }
+
+  test("المبالغ المسجلة فقط: بلا مصاريف توصيل مسجلة، ما كاينش مبلغ نهائي مفترض", async () => {
+    const pdf = await slipPdf({ ...baseOrder, deliveryFee: null, finalTotal: null }, smallItems);
+    const t = squash((await readPdf(pdf)).text);
+    expectHas(t, "غير محدَّدة بعد");
+    expectHas(t, "يُحدَّد بعد تأكيد التوصيل");
+    expectHas(t, "435,00");
+    expect(t).not.toContain("470,00");
   });
 
   test("أسماء وعناوين بالعربية والفرنسية", async () => {
@@ -290,46 +327,79 @@ describe("بون التحضير PDF", () => {
       customerAddress: "Rés. Al Andalous, Imm 4, Apt 12 — حي الرياض، قرب مسجد النور",
     };
     const pdf = await slipPdf(order, smallItems);
-    saveSample("4-ar-fr-slip.pdf", pdf);
+    saveSample("06-ar-fr.pdf", pdf);
     const t = squash((await readPdf(pdf)).text);
     for (const s of ["Youssef El Amrani", "يوسف", "Casablanca", "Rés. Al Andalous, Imm 4, Apt 12", "حي الرياض", "مسجد النور"]) {
       expectHas(t, s);
     }
   });
+
+  test("النسخة النظيفة للزبون (PDF)", async () => {
+    const { order, items } = catalogOrder(15, { customerNotes: "كروة رقم 12 — المرجع LG-450" });
+    const pdf = await slipPdf(order, items, "customer");
+    saveSample("07-customer-copy-15.pdf", pdf);
+    const t = squash((await readPdf(pdf)).text);
+    expectHas(t, "بون الطلبية");
+    expectHas(t, "LG-450");
+    for (const s of ["المراجعة النهائية", "توقيع المجهز", "977", "مستند داخلي"]) expectHasNot(t, s);
+  });
 });
 
-describe("وصل الزبون PDF", () => {
-  test("بلا هاتف، بلا عنوان، بلا ملاحظة، بلا ثمن الشراء — غير المعلومات ديال الزبون", async () => {
-    const { fontCss, logoDataUri } = pdfAssets();
-    const summary = {
-      publicReference: "TF-AB12CD34EF",
-      status: "new",
-      customerName: "Youssef El Amrani يوسف",
-      customerCity: "الدار البيضاء",
-      itemsSubtotal: "435.00",
-      createdAt: baseOrder.createdAt,
-    };
-    const lines = smallItems.map((it) => ({
-      productNameSnapshot: it.productNameSnapshot,
-      skuSnapshot: it.skuSnapshot,
-      unitPriceSnapshot: it.unitPriceSnapshot,
-      quantity: it.quantity,
-      lineTotal: it.lineTotal,
-    }));
-    const pdf = await htmlToPdf(
-      wrapHtmlDocument("وصل", buildCustomerReceiptBodyHtml(summary as never, lines as never, { logoSrc: logoDataUri }), {
+describe("وصل الزبون PDF: طلب أولي / مؤكد", () => {
+  const lines = smallItems.map((it) => ({
+    productNameSnapshot: it.productNameSnapshot,
+    skuSnapshot: it.skuSnapshot,
+    unitPriceSnapshot: it.unitPriceSnapshot,
+    quantity: it.quantity,
+    lineTotal: it.lineTotal,
+  }));
+  const summary = (status: string, deliveryFee: string | null, finalTotal: string | null): OrderSummary => ({
+    publicReference: "TF-AB12CD34EF",
+    status,
+    customerName: "Youssef El Amrani يوسف",
+    customerCity: "الدار البيضاء",
+    itemsSubtotal: "435.00",
+    deliveryFee,
+    finalTotal,
+    createdAt: baseOrder.createdAt,
+  });
+  async function receipt(s: OrderSummary) {
+    const { fontCss, iconDataUri } = pdfAssets();
+    return htmlToPdf(
+      wrapHtmlDocument("وصل", buildCustomerReceiptBodyHtml(s, lines, { iconSrc: iconDataUri, contact: CONTACT }), {
         mode: "pdf",
         fontCss,
+        pageLabel: s.publicReference,
       })
     );
-    saveSample("5-receipt.pdf", pdf);
+  }
+
+  test("طلب أولي: غير مجموع المنتجات — حتى إلى كان شي مبلغ توصيل مسجّل، ما كيبانش", async () => {
+    const pdf = await receipt(summary("new", "35.00", "470.00"));
+    saveSample("08-receipt-preliminary.pdf", pdf);
     const { pages, text } = await readPdf(pdf);
     expect(pages[0].width).toBeCloseTo(A4.width, 0);
     const t = squash(text);
-    for (const s of ["تأكيد الطلب", "TF-AB12CD34EF", "يوسف", "الدار البيضاء", "غاز تبريد", "285,00", "435,00", "الدفع عند الاستلام"]) {
+    for (const s of ["طلب أولي", "في انتظار التأكيد", "TF-AB12CD34EF", "يوسف", "الدار البيضاء", "غاز تبريد", "285,00", "435,00", "الدفع عند الاستلام", "www.tayssirfroid.com"]) {
       expectHas(t, s);
     }
-    for (const s of ["0612345678", "المحاميد", "977", "988"]) expectHasNot(t, s);
+    for (const s of ["470,00", "المبلغ الإجمالي", "0612345678", "المحاميد", "977", "988"]) expectHasNot(t, s);
+  });
+
+  test("طلب مؤكد: مصاريف التوصيل والمبلغ النهائي المسجلين", async () => {
+    const pdf = await receipt(summary("shipped", "35.00", "470.00"));
+    saveSample("09-receipt-confirmed.pdf", pdf);
+    const t = squash((await readPdf(pdf)).text);
+    for (const s of ["تأكيد الطلب", "435,00", "مصاريف التوصيل", "35,00", "المبلغ الإجمالي عند الاستلام", "470,00"]) expectHas(t, s);
+    expectHasNot(t, "طلب أولي");
+  });
+
+  test("طلب مؤكد بلا مبلغ مسجّل: ما كيتفترض والو؛ وطلب ملغى عندو عنوانو", () => {
+    const html = buildCustomerReceiptBodyHtml(summary("confirmed", null, null), lines);
+    expect(html).toContain("غير محدَّدة بعد");
+    expect(html).not.toContain("المبلغ الإجمالي");
+    expect(buildCustomerReceiptBodyHtml(summary("cancelled", "35.00", "470.00"), lines)).toContain("طلب ملغى");
+    expect(buildCustomerReceiptBodyHtml(summary("cancelled", "35.00", "470.00"), lines)).not.toContain("470,00");
   });
 });
 
@@ -407,6 +477,15 @@ describe("المسارات (route handlers) مع أحدث البيانات", () 
     for (const s of ["الاسم", "0611111111", "القديم", "القديمة", "XYZ", "977"]) {
       expectHasNot(t, s);
     }
+    expectHas(t, "المراجعة النهائية");
+
+    // ?copy=customer: نفس البيانات، بلا المراجعة.
+    const clean = await GET(new Request("http://test.local/x?copy=customer"), { params: Promise.resolve({ id: String(orderId) }) });
+    expect(clean.headers.get("content-type")).toBe("application/pdf");
+    expect(clean.headers.get("content-disposition")).toContain("-client.pdf");
+    const ct = squash((await readPdf(Buffer.from(await clean.arrayBuffer()))).text);
+    expectHas(ct, "Karim Benali");
+    expectHasNot(ct, "المراجعة النهائية");
   });
 
   test("وصل الزبون عبر الرابط العمومي: PDF، أحدث الاسم، وبلا أي معلومة داخلية", async () => {
@@ -417,7 +496,8 @@ describe("المسارات (route handlers) مع أحدث البيانات", () 
     const pdf = Buffer.from(await res.arrayBuffer());
     saveSample("7-edited-order-receipt.pdf", pdf);
     const t = squash((await readPdf(pdf)).text);
-    for (const s of ["Karim Benali", "Tanger", publicReference, "240,00"]) expectHas(t, s);
+    // الطلبية مؤكدة ومسجّل فيها التوصيل (35) والمبلغ النهائي (275).
+    for (const s of ["Karim Benali", "Tanger", publicReference, "240,00", "تأكيد الطلب", "35,00", "275,00"]) expectHas(t, s);
     for (const s of ["0699887766", "Boulevard", "السطر", "XYZ", "977"]) expectHasNot(t, s);
 
     const missing = await GET(new Request("http://test.local"), { params: Promise.resolve({ reference: "TF-NOPE000000" }) });

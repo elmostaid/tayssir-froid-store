@@ -117,6 +117,14 @@ export default async function AdminOrderDetailPage({ params }: Props) {
           >
             تحميل / طباعة البون PDF
           </a>
+          <a
+            href={`/admin/orders/${order.id}/picking-slip.pdf?copy=customer`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="rounded-lg border border-neutral-300 px-3 py-2 text-xs font-semibold text-neutral-700"
+          >
+            نسخة نظيفة للزبون PDF
+          </a>
           <CopyDeliveryInfoButton order={order} />
           <a
             href={`/order/${order.publicReference}`}

@@ -14,12 +14,19 @@ const PRIVATE_HEADERS = { "Cache-Control": "private, no-store" } as const;
 export async function renderDocumentPdf(args: {
   title: string;
   filename: string;
-  buildBody: (logoSrc: string | undefined) => string;
+  /** iconSrc: data: فالـPDF، ولا undefined (الرابط العادي) فالاحتياط HTML. */
+  buildBody: (iconSrc: string | undefined) => string;
+  /** كيتطبع أسفل كل صفحة مع الترقيم: «TF-2026-0102 · 1 / 3». */
+  pageLabel: string;
   logLabel: string;
 }): Promise<NextResponse> {
   try {
-    const { fontCss, logoDataUri } = pdfAssets();
-    const html = wrapHtmlDocument(args.title, args.buildBody(logoDataUri), { mode: "pdf", fontCss });
+    const { fontCss, iconDataUri } = pdfAssets();
+    const html = wrapHtmlDocument(args.title, args.buildBody(iconDataUri), {
+      mode: "pdf",
+      fontCss,
+      pageLabel: args.pageLabel,
+    });
     const pdf = await htmlToPdf(html);
     return new NextResponse(new Uint8Array(pdf), {
       headers: {
@@ -32,8 +39,11 @@ export async function renderDocumentPdf(args: {
     });
   } catch (error) {
     console.error(`${args.logLabel}: فشل توليد PDF، التراجع إلى HTML`, error);
-    return new NextResponse(wrapHtmlDocument(args.title, args.buildBody(undefined), { mode: "fallback" }), {
-      headers: { ...PRIVATE_HEADERS, "Content-Type": "text/html; charset=utf-8" },
-    });
+    return new NextResponse(
+      wrapHtmlDocument(args.title, args.buildBody(undefined), { mode: "fallback", pageLabel: args.pageLabel }),
+      {
+        headers: { ...PRIVATE_HEADERS, "Content-Type": "text/html; charset=utf-8" },
+      }
+    );
   }
 }

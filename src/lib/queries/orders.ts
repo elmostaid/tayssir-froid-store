@@ -1,7 +1,8 @@
 import { sql } from "@/lib/db";
 
 // قراءة آمنة فقط: لا نلمس هنا purchase_price ولا أي جدول آخر غير orders/order_items،
-// ولا نعرض شيئاً سوى ما أدخله الزبون نفسه وملخص منتجاته.
+// ولا نعرض شيئاً سوى ما أدخله الزبون نفسه وملخص منتجاته — ومبالغ طلبيته هو
+// (مصاريف التوصيل والمبلغ النهائي)، اللي ما كتبان فالوصل إلا من بعد التأكيد.
 
 export type OrderSummary = {
   publicReference: string;
@@ -9,6 +10,9 @@ export type OrderSummary = {
   customerName: string;
   customerCity: string;
   itemsSubtotal: string;
+  /** null = غير مسجَّلة بعد. */
+  deliveryFee: string | null;
+  finalTotal: string | null;
   createdAt: string;
 };
 
@@ -30,6 +34,8 @@ export async function getOrderByPublicReference(
       customer_name as "customerName",
       customer_city as "customerCity",
       items_subtotal as "itemsSubtotal",
+      delivery_fee as "deliveryFee",
+      final_total as "finalTotal",
       created_at as "createdAt"
     from public.orders
     where public_reference = ${reference}
