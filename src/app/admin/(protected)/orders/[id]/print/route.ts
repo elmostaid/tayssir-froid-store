@@ -7,7 +7,7 @@ import { getStoreContact } from "@/lib/pdf/storeContact";
 
 // صفحة طباعة مباشرة (وليست بديل PDF فاشل) — نفس محتوى بون الطلبية، مع زر
 // "طباعة أو حفظ PDF" بدل تنبيه الفشل، مناسبة لورق A4 (نفس @page في htmlFallback).
-// ?copy=customer ← النسخة النظيفة للزبون.
+// ?copy=work ← نسخة التجهيز الداخلية.
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const admin = await getAdminUser();
   if (!admin) {
@@ -25,7 +25,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     return NextResponse.json({ error: "الطلب غير موجود." }, { status: 404 });
   }
   const [items, contact] = await Promise.all([getAdminOrderItems(orderId), getStoreContact()]);
-  const copy: SlipCopy = new URL(request.url).searchParams.get("copy") === "customer" ? "customer" : "work";
+  const copy: SlipCopy = new URL(request.url).searchParams.get("copy") === "work" ? "work" : "main";
 
   const html = wrapHtmlDocument(
     `بون الطلبية ${order.orderNumber}`,

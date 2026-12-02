@@ -130,12 +130,12 @@ function saveSample(name: string, pdf: Buffer) {
 
 const CONTACT = storeContactFromSettings("+212722083458");
 
-async function slipPdf(order: AdminOrderDetail, items: AdminOrderItem[], copy: SlipCopy = "work") {
-  const { fontCss, iconDataUri } = pdfAssets();
+async function slipPdf(order: AdminOrderDetail, items: AdminOrderItem[], copy: SlipCopy = "main") {
+  const { fontCss, logoDataUri } = pdfAssets();
   return htmlToPdf(
     wrapHtmlDocument(
       `بون الطلبية ${order.orderNumber}`,
-      buildPickingSlipBodyHtml(order, items, { iconSrc: iconDataUri, contact: CONTACT, copy }),
+      buildPickingSlipBodyHtml(order, items, { logoSrc: logoDataUri, contact: CONTACT, copy }),
       { mode: "pdf", fontCss, pageLabel: order.orderNumber }
     )
   );
@@ -210,8 +210,10 @@ const mad = (n: number) => new Intl.NumberFormat("ar-MA", { minimumFractionDigit
 
 describe("بون الطلبية PDF (الإصلاح الخامس)", () => {
   test("طلبية صغيرة (3): صفحة A4 وحدة، الرأس كامل، المجاميع، وبلا أي معلومة داخلية", async () => {
-    const pdf = await slipPdf(baseOrder, smallItems);
-    saveSample("01-small-3.pdf", pdf);
+    saveSample("01-main-3.pdf", await slipPdf(baseOrder, smallItems));
+    // نسخة التجهيز فيها كلشي ديال الرئيسية + المراجعة، فكنفحصوها هي.
+    const pdf = await slipPdf(baseOrder, smallItems, "work");
+    saveSample("01-work-3.pdf", pdf);
     expect(pdf.subarray(0, 5).toString()).toBe("%PDF-");
 
     const { pages, text } = await readPdf(pdf);
@@ -252,9 +254,10 @@ describe("بون الطلبية PDF (الإصلاح الخامس)", () => {
   });
 
   test("المربعات: واحد لكل منتج + 3 فالمراجعة؛ النسخة النظيفة للزبون بلاهم", () => {
-    const work = buildPickingSlipBodyHtml(baseOrder, smallItems);
+    const work = buildPickingSlipBodyHtml(baseOrder, smallItems, { copy: "work" });
     expect(work.match(/class="box"/g)).toHaveLength(smallItems.length + 3);
-    const clean = buildPickingSlipBodyHtml(baseOrder, smallItems, { copy: "customer" });
+    expect(work).toContain("نسخة التجهيز الداخلية");
+    const clean = buildPickingSlipBodyHtml(baseOrder, smallItems);
     expect(clean).not.toContain('class="box"');
     expect(clean).not.toContain("المراجعة النهائية");
     expect(clean).toContain("470,00");
@@ -279,16 +282,23 @@ describe("بون الطلبية PDF (الإصلاح الخامس)", () => {
 
     const html = buildPickingSlipBodyHtml({ ...baseOrder, customerNotes: note }, smallItems);
     expect(html.indexOf('class="note-box"')).toBeGreaterThan(-1);
-    expect(html.indexOf('class="note-box"')).toBeLessThan(html.indexOf('<table class="items">'));
+    expect(html.indexOf('class="note-box"')).toBeLessThan(html.indexOf("<table>"));
     expect(buildPickingSlipBodyHtml({ ...baseOrder, customerNotes: "  " }, smallItems)).not.toContain("note-box");
     expect(buildPickingSlipBodyHtml(baseOrder, smallItems)).not.toContain("note-box");
   });
 
-  for (const [n, expectedPages] of [[15, 1], [30, 2], [62, 3]] as const) {
-    test(`${n} منتج: ${expectedPages} صفحة، كل منتج مرة وحدة، رأس الجدول وترقيم «k / ${expectedPages}» فكل صفحة، بلا صفحة فارغة`, async () => {
+  for (const [copy, n, expectedPages] of [
+    ["main", 15, 1],
+    ["main", 30, 2],
+    ["main", 62, 3],
+    ["work", 15, 1],
+    ["work", 30, 2],
+    ["work", 62, 4], // مربعات 5.5 ملم كتطوّل السطر
+  ] as const) {
+    test(`${copy} · ${n} منتج: ${expectedPages} صفحة، كل منتج مرة وحدة، رأس الجدول وترقيم «k / ${expectedPages}» فكل صفحة، بلا صفحة فارغة`, async () => {
       const { order, items, subtotal } = catalogOrder(n);
-      const pdf = await slipPdf(order, items);
-      saveSample(`0${n === 15 ? 2 : n === 30 ? 3 : 4}-${n}-items.pdf`, pdf);
+      const pdf = await slipPdf(order, items, copy);
+      saveSample(`${copy}-${n}-items.pdf`, pdf);
       const { pages, text } = await readPdf(pdf);
       expect(pages).toHaveLength(expectedPages);
       const t = squash(text);
@@ -307,6 +317,7 @@ describe("بون الطلبية PDF (الإصلاح الخامس)", () => {
       // النقطتين «:» كيتحركو مع اتجاه الكتابة: «مجموعالقطع:50» ولا «مجموعالقطع50:».
       expect(t).toMatch(new RegExp(`مجموعالقطع:?${items.reduce((s, it) => s + it.quantity, 0)}(?!\\d)`));
       expect(t).not.toContain("977");
+      expect(contains(t, "المراجعة النهائية")).toBe(copy === "work");
     });
   }
 
@@ -336,7 +347,7 @@ describe("بون الطلبية PDF (الإصلاح الخامس)", () => {
 
   test("النسخة النظيفة للزبون (PDF)", async () => {
     const { order, items } = catalogOrder(15, { customerNotes: "كروة رقم 12 — المرجع LG-450" });
-    const pdf = await slipPdf(order, items, "customer");
+    const pdf = await slipPdf(order, items, "main");
     saveSample("07-customer-copy-15.pdf", pdf);
     const t = squash((await readPdf(pdf)).text);
     expectHas(t, "بون الطلبية");
@@ -364,9 +375,9 @@ describe("وصل الزبون PDF: طلب أولي / مؤكد", () => {
     createdAt: baseOrder.createdAt,
   });
   async function receipt(s: OrderSummary) {
-    const { fontCss, iconDataUri } = pdfAssets();
+    const { fontCss, logoDataUri } = pdfAssets();
     return htmlToPdf(
-      wrapHtmlDocument("وصل", buildCustomerReceiptBodyHtml(s, lines, { iconSrc: iconDataUri, contact: CONTACT }), {
+      wrapHtmlDocument("وصل", buildCustomerReceiptBodyHtml(s, lines, { logoSrc: logoDataUri, contact: CONTACT }), {
         mode: "pdf",
         fontCss,
         pageLabel: s.publicReference,
@@ -477,15 +488,17 @@ describe("المسارات (route handlers) مع أحدث البيانات", () 
     for (const s of ["الاسم", "0611111111", "القديم", "القديمة", "XYZ", "977"]) {
       expectHasNot(t, s);
     }
-    expectHas(t, "المراجعة النهائية");
+    // البون الرئيسي (للزبون) بلا المراجعة الداخلية.
+    expectHasNot(t, "المراجعة النهائية");
 
-    // ?copy=customer: نفس البيانات، بلا المراجعة.
-    const clean = await GET(new Request("http://test.local/x?copy=customer"), { params: Promise.resolve({ id: String(orderId) }) });
-    expect(clean.headers.get("content-type")).toBe("application/pdf");
-    expect(clean.headers.get("content-disposition")).toContain("-client.pdf");
-    const ct = squash((await readPdf(Buffer.from(await clean.arrayBuffer()))).text);
-    expectHas(ct, "Karim Benali");
-    expectHasNot(ct, "المراجعة النهائية");
+    // ?copy=work: نسخة التجهيز — نفس البيانات + المراجعة النهائية.
+    const work = await GET(new Request("http://test.local/x?copy=work"), { params: Promise.resolve({ id: String(orderId) }) });
+    expect(work.headers.get("content-type")).toBe("application/pdf");
+    expect(work.headers.get("content-disposition")).toContain("-preparation.pdf");
+    const wt = squash((await readPdf(Buffer.from(await work.arrayBuffer()))).text);
+    expectHas(wt, "Karim Benali");
+    expectHas(wt, "المراجعة النهائية");
+    expectHas(wt, "عدد الكرطونات");
   });
 
   test("وصل الزبون عبر الرابط العمومي: PDF، أحدث الاسم، وبلا أي معلومة داخلية", async () => {

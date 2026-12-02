@@ -16,12 +16,14 @@ export function storeContactFromSettings(whatsappNumber: string): StoreContact {
 }
 
 /**
- * رأس المستند المشترك (البون والوصل): الشعار بالأسود (أيقونة + Tayssir Froid،
- * بلا مساحة ملوّنة كبيرة)، العنوان، معلومات المحل، ورقم الطلبية كبير.
+ * الرأس الأصلي ديال البون (الشعار الأصلي بالألوان + العنوان + الخط التركوازي)،
+ * مع معلومات المحل ورقم الطلبية كبير فالجهة الأخرى.
  */
-export function buildDocHeader(args: {
-  iconSrc: string;
+export function buildLetterhead(args: {
+  logoSrc: string;
   title: string;
+  /** شارة صغيرة حدا العنوان (مثلاً «نسخة التجهيز الداخلية»). */
+  badge?: string;
   numberLabel: string;
   number: string;
   date: string;
@@ -32,21 +34,18 @@ export function buildDocHeader(args: {
     `<bdi>${escapeHtml(args.contact.website)}</bdi>`,
   ].filter(Boolean);
   return `
-    <header class="doc-header">
-      <div class="brand">
-        <img src="${args.iconSrc}" alt="" class="icon" />
-        <div>
-          <div class="wordmark">Tayssir Froid</div>
-          <h1>${escapeHtml(args.title)}</h1>
-          <div class="contact">${contactParts.join(" &nbsp;·&nbsp; ")}</div>
-        </div>
+    <div class="letterhead">
+      <img src="${args.logoSrc}" alt="Tayssir Froid" class="logo" />
+      <div class="title-block">
+        <h1>${escapeHtml(args.title)}${args.badge ? ` <span class="copy-badge">${escapeHtml(args.badge)}</span>` : ""}</h1>
+        <div class="contact">${contactParts.join(" &nbsp;·&nbsp; ")}</div>
       </div>
-      <div class="order-box">
+      <div class="order-ref">
         <div class="label">${escapeHtml(args.numberLabel)}</div>
         <div class="number">${escapeHtml(args.number)}</div>
         <div class="date">${escapeHtml(args.date)}</div>
       </div>
-    </header>`;
+    </div>`;
 }
 
 /** مربع فارغ حقيقي (~5.5 ملم) للعلامة بالقلم. */

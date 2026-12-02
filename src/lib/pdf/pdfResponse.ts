@@ -14,15 +14,15 @@ const PRIVATE_HEADERS = { "Cache-Control": "private, no-store" } as const;
 export async function renderDocumentPdf(args: {
   title: string;
   filename: string;
-  /** iconSrc: data: فالـPDF، ولا undefined (الرابط العادي) فالاحتياط HTML. */
-  buildBody: (iconSrc: string | undefined) => string;
+  /** logoSrc: data: فالـPDF، ولا undefined (الرابط العادي) فالاحتياط HTML. */
+  buildBody: (logoSrc: string | undefined) => string;
   /** كيتطبع أسفل كل صفحة مع الترقيم: «TF-2026-0102 · 1 / 3». */
   pageLabel: string;
   logLabel: string;
 }): Promise<NextResponse> {
   try {
-    const { fontCss, iconDataUri } = pdfAssets();
-    const html = wrapHtmlDocument(args.title, args.buildBody(iconDataUri), {
+    const { fontCss, logoDataUri } = pdfAssets();
+    const html = wrapHtmlDocument(args.title, args.buildBody(logoDataUri), {
       mode: "pdf",
       fontCss,
       pageLabel: args.pageLabel,

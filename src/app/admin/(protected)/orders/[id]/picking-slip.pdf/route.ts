@@ -9,7 +9,8 @@ export const runtime = "nodejs";
 // أول طلب فدالة باردة كيقلّع Chromium (بضع ثواني)؛ الطلبات الموالية سريعة.
 export const maxDuration = 60;
 
-// ?copy=customer ← نسخة نظيفة للزبون (بلا مربعات العلامة ولا المراجعة النهائية).
+// البون الرئيسي (للزبون: الهاتف، واتساب، الطباعة). ?copy=work ← نسخة التجهيز
+// الداخلية (مربعات التأشير + المراجعة النهائية + عدد الكرطونات).
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const admin = await getAdminUser();
   if (!admin) {
@@ -29,12 +30,12 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     return NextResponse.json({ error: "الطلب غير موجود." }, { status: 404 });
   }
   const [items, contact] = await Promise.all([getAdminOrderItems(orderId), getStoreContact()]);
-  const copy: SlipCopy = new URL(request.url).searchParams.get("copy") === "customer" ? "customer" : "work";
+  const copy: SlipCopy = new URL(request.url).searchParams.get("copy") === "work" ? "work" : "main";
 
   return renderDocumentPdf({
     title: `بون الطلبية ${order.orderNumber}`,
-    filename: `order-${order.orderNumber}${copy === "customer" ? "-client" : ""}.pdf`,
-    buildBody: (iconSrc) => buildPickingSlipBodyHtml(order, items, { iconSrc, contact, copy }),
+    filename: `order-${order.orderNumber}${copy === "work" ? "-preparation" : ""}.pdf`,
+    buildBody: (logoSrc) => buildPickingSlipBodyHtml(order, items, { logoSrc, contact, copy }),
     pageLabel: order.orderNumber,
     logLabel: `picking-slip.pdf (${orderId})`,
   });

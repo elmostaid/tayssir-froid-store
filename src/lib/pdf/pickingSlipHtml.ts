@@ -1,32 +1,30 @@
 import { displayCustomerAddress } from "@/lib/orders/customerAddress";
 import { escapeHtml } from "@/lib/pdf/htmlFallback";
-import { CHECKBOX, STORE_WEBSITE, buildDocHeader, type StoreContact } from "@/lib/pdf/docParts";
+import { CHECKBOX, STORE_WEBSITE, buildLetterhead, type StoreContact } from "@/lib/pdf/docParts";
 import { splitProductNameSnapshot } from "@/lib/orders/productNameSnapshot";
 import { formatMad } from "@/lib/format";
 import type { AdminOrderDetail, AdminOrderItem } from "@/lib/queries/adminOrders";
 
 /**
- * «بون الطلبية» (الإصلاح الخامس، 2026-12-02): أداة العمل اليومية فالمحل.
- * كيتطبع A4 أبيض وأسود، العامل كيجمع المنتجات ويدير علامة بالقلم فالمربع،
- * كيراجع، ومن بعد البون كيدخل فالكرطونة مع السلعة للزبون.
+ * «بون الطلبية» — نفس الهوية البصرية ديال البون الأصلي (الشعار، التركوازي،
+ * البرتقالي)، فجوج نسخ:
  *
- * لهذا: ما فيه حتى معلومة داخلية — لا ثمن الشراء، لا الربح، لا الملاحظات
- * الداخلية، لا حالة الطلب ولا المصدر. غير بيانات الزبون، ملاحظة البون، المنتجات
- * بثمن البيع، والمبالغ المسجلة فعلاً فالطلبية.
+ * - "main" (الافتراضية): البون الرئيسي اللي كيتعرض على الهاتف، كيتصوّر ولا
+ *   كيتصيفط للزبون فواتساب، وكيتطبع بالألوان ولا بالأبيض والأسود.
+ * - "work": نسخة التجهيز الداخلية — نفس البون + مربع التأشير قدام كل منتج،
+ *   والمراجعة النهائية (عدد الكرطونات، اسم/توقيع المجهز).
  *
- * - "work": نسخة المحل (مربعات العلامة + المراجعة النهائية).
- * - "customer": نسخة نظيفة للزبون (بلا مربعات ولا مراجعة).
- *
- * نفس المحتوى كيُستعمل للـPDF وصفحة الطباعة المباشرة والاحتياط HTML.
+ * فجوج النسخ: لا ثمن الشراء، لا الربح، لا الملاحظات الداخلية، لا حالة الطلب.
+ * المبالغ: غير اللي مسجلة فعلاً فالطلبية.
  */
-export type SlipCopy = "work" | "customer";
+export type SlipCopy = "main" | "work";
 
 export function buildPickingSlipBodyHtml(
   order: AdminOrderDetail,
   items: AdminOrderItem[],
-  options: { iconSrc?: string; contact?: StoreContact; copy?: SlipCopy } = {}
+  options: { logoSrc?: string; contact?: StoreContact; copy?: SlipCopy } = {}
 ): string {
-  const work = (options.copy ?? "work") === "work";
+  const work = options.copy === "work";
   const contact = options.contact ?? { phone: null, website: STORE_WEBSITE };
   const lines = items.map((item) => ({ item, ...splitProductNameSnapshot(item.productNameSnapshot) }));
   const hasVariant = lines.some((line) => line.variantName);
@@ -37,8 +35,8 @@ export function buildPickingSlipBodyHtml(
       ({ item, productName, variantName }, index) => `<tr>
         <td class="n">${index + 1}</td>
         <td class="name">${escapeHtml(productName)}</td>
-        <td class="sku">${escapeHtml(item.skuSnapshot)}</td>
-        ${hasVariant ? `<td class="variant">${escapeHtml(variantName ?? "")}</td>` : ""}
+        <td class="nowrap">${escapeHtml(item.skuSnapshot)}</td>
+        ${hasVariant ? `<td>${escapeHtml(variantName ?? "")}</td>` : ""}
         <td class="qty">${item.quantity}</td>
         <td class="money">${escapeHtml(formatMad(item.unitPriceSnapshot))}</td>
         <td class="money">${escapeHtml(formatMad(item.lineTotal))}</td>
@@ -48,20 +46,6 @@ export function buildPickingSlipBodyHtml(
     .join("");
 
   const note = order.customerNotes?.trim();
-
-  // المبالغ المسجلة فالطلبية فقط: لا مصاريف توصيل ولا مبلغ نهائي مفترَض.
-  const totals = `
-    <section class="totals${work ? "" : " alone"}">
-      <div class="row"><span>مجموع المنتجات</span><span>${escapeHtml(formatMad(order.itemsSubtotal))}</span></div>
-      <div class="row"><span>مصاريف التوصيل</span><span>${
-        order.deliveryFee != null ? escapeHtml(formatMad(order.deliveryFee)) : `<span class="pending">غير محدَّدة بعد</span>`
-      }</span></div>
-      ${
-        order.finalTotal != null
-          ? `<div class="row grand"><span>المبلغ الإجمالي عند الاستلام</span><span>${escapeHtml(formatMad(order.finalTotal))}</span></div>`
-          : `<div class="row grand pending"><span>المبلغ الإجمالي عند الاستلام</span><span>يُحدَّد بعد تأكيد التوصيل</span></div>`
-      }
-    </section>`;
 
   const review = work
     ? `<section class="review">
@@ -75,26 +59,27 @@ export function buildPickingSlipBodyHtml(
     : "";
 
   return `
-    ${buildDocHeader({
-      iconSrc: options.iconSrc ?? "/brand/icon-snowflake.png",
+    ${buildLetterhead({
+      logoSrc: options.logoSrc ?? "/brand/logo-tayssir-froid.png",
       title: "بون الطلبية",
+      badge: work ? "نسخة التجهيز الداخلية" : undefined,
       numberLabel: "رقم الطلبية",
       number: order.orderNumber,
       date: new Date(order.createdAt).toLocaleString("ar-MA"),
       contact,
     })}
-    <section class="customer">
-      <span class="k">الزبون</span><span class="v">${escapeHtml(order.customerName)}</span>
-      <span class="k">الهاتف</span><span class="v">${escapeHtml(order.customerPhone)}</span>
-      <span class="k">المدينة</span><span class="v">${escapeHtml(order.customerCity)}</span>
-      <span class="k">العنوان</span><span class="v">${escapeHtml(displayCustomerAddress(order.customerAddress))}</span>
-    </section>
+    <div class="customer">
+      <div class="field"><span>اسم الزبون</span><span>${escapeHtml(order.customerName)}</span></div>
+      <div class="field"><span>رقم الهاتف</span><span>${escapeHtml(order.customerPhone)}</span></div>
+      <div class="field"><span>المدينة</span><span>${escapeHtml(order.customerCity)}</span></div>
+      <div class="field"><span>العنوان</span><span>${escapeHtml(displayCustomerAddress(order.customerAddress))}</span></div>
+    </div>
     ${
       note
-        ? `<section class="note-box"><div class="title">ملاحظة الزبون</div><div class="text">${escapeHtml(note)}</div></section>`
+        ? `<div class="note-box"><div class="title">ملاحظة الزبون</div><div class="text">${escapeHtml(note)}</div></div>`
         : ""
     }
-    <table class="items">
+    <table>
       <thead><tr>
         <th class="n">#</th><th>المنتج</th><th>SKU</th>${hasVariant ? "<th>المتغير / الموديل</th>" : ""}
         <th class="qty">الكمية</th><th>ثمن الوحدة</th><th>المجموع</th>${work ? `<th class="check">✓</th>` : ""}
@@ -102,7 +87,22 @@ export function buildPickingSlipBodyHtml(
       <tbody>${rows}</tbody>
     </table>
     <div class="items-summary">عدد المنتجات: ${items.length} &nbsp;·&nbsp; مجموع القطع: ${pieces}</div>
-    <div class="bottom">${review}${totals}</div>
-    <p class="footnote">الدفع عند الاستلام. شكراً لثقتكم في Tayssir Froid.</p>
+    <div class="bottom${work ? " work" : ""}">
+      <div class="bottom-row">
+        ${review}
+        <div class="totals">
+          <div class="field subtotal"><span>مجموع المنتجات</span><span>${escapeHtml(formatMad(order.itemsSubtotal))}</span></div>
+          <div class="field"><span>مصاريف التوصيل</span><span>${
+            order.deliveryFee != null ? escapeHtml(formatMad(order.deliveryFee)) : `<span class="pending">غير محدَّدة بعد</span>`
+          }</span></div>
+          ${
+            order.finalTotal != null
+              ? `<div class="field total-final"><span>المبلغ الإجمالي عند الاستلام</span><span>${escapeHtml(formatMad(order.finalTotal))}</span></div>`
+              : `<div class="field total-final pending"><span>المبلغ الإجمالي عند الاستلام</span><span>يُحدَّد بعد تأكيد التوصيل</span></div>`
+          }
+        </div>
+      </div>
+      <p class="note">طريقة الدفع: الدفع عند الاستلام. شكراً لثقتكم في Tayssir Froid.</p>
+    </div>
   `;
 }

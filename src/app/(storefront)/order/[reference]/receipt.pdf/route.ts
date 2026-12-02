@@ -24,7 +24,7 @@ export async function GET(
   return renderDocumentPdf({
     title: `وصل الطلب ${order.publicReference}`,
     filename: `order-${order.publicReference}-receipt.pdf`,
-    buildBody: (iconSrc) => buildCustomerReceiptBodyHtml(order, items, { iconSrc, contact }),
+    buildBody: (logoSrc) => buildCustomerReceiptBodyHtml(order, items, { logoSrc, contact }),
     pageLabel: order.publicReference,
     logLabel: `receipt.pdf (${reference})`,
   });

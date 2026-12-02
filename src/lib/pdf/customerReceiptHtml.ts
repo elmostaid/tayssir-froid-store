@@ -1,5 +1,5 @@
 import { escapeHtml } from "@/lib/pdf/htmlFallback";
-import { STORE_WEBSITE, buildDocHeader, type StoreContact } from "@/lib/pdf/docParts";
+import { STORE_WEBSITE, buildLetterhead, type StoreContact } from "@/lib/pdf/docParts";
 import { formatMad } from "@/lib/format";
 import { DELIVERY_AVAILABILITY, DELIVERY_COST_TIMING } from "@/lib/delivery";
 import { SALE_CONFIRMED_STATUSES, type OrderStatus } from "@/lib/orders/orderStatus";
@@ -33,7 +33,7 @@ const TITLES: Record<ReceiptStage, string> = {
 export function buildCustomerReceiptBodyHtml(
   order: OrderSummary,
   items: OrderLineSummary[],
-  options: { iconSrc?: string; contact?: StoreContact } = {}
+  options: { logoSrc?: string; contact?: StoreContact } = {}
 ): string {
   const stage = receiptStage(order.status);
   const rows = items
@@ -50,12 +50,12 @@ export function buildCustomerReceiptBodyHtml(
 
   const confirmed = stage === "confirmed";
   const amounts = confirmed
-    ? `<div class="row"><span>مصاريف التوصيل</span><span>${
+    ? `<div class="field"><span>مصاريف التوصيل</span><span>${
         order.deliveryFee != null ? escapeHtml(formatMad(order.deliveryFee)) : `<span class="pending">غير محدَّدة بعد</span>`
       }</span></div>
       ${
         order.finalTotal != null
-          ? `<div class="row grand"><span>المبلغ الإجمالي عند الاستلام</span><span>${escapeHtml(formatMad(order.finalTotal))}</span></div>`
+          ? `<div class="field total-final"><span>المبلغ الإجمالي عند الاستلام</span><span>${escapeHtml(formatMad(order.finalTotal))}</span></div>`
           : ""
       }`
     : "";
@@ -71,28 +71,28 @@ export function buildCustomerReceiptBodyHtml(
   };
 
   return `
-    ${buildDocHeader({
-      iconSrc: options.iconSrc ?? "/brand/icon-snowflake.png",
+    ${buildLetterhead({
+      logoSrc: options.logoSrc ?? "/brand/logo-tayssir-froid.png",
       title: TITLES[stage],
       numberLabel: "مرجع الطلب",
       number: order.publicReference,
       date: new Date(order.createdAt).toLocaleString("ar-MA"),
       contact: options.contact ?? { phone: null, website: STORE_WEBSITE },
     })}
-    <section class="customer">
-      <span class="k">الزبون</span><span class="v">${escapeHtml(order.customerName)}</span>
-      <span class="k">المدينة</span><span class="v">${escapeHtml(order.customerCity)}</span>
-    </section>
-    <table class="items">
+    <div class="customer">
+      <div class="field"><span>اسم الزبون</span><span>${escapeHtml(order.customerName)}</span></div>
+      <div class="field"><span>المدينة</span><span>${escapeHtml(order.customerCity)}</span></div>
+    </div>
+    <table>
       <thead><tr><th class="n">#</th><th>المنتج</th><th class="qty">الكمية</th><th>ثمن الوحدة</th><th>المجموع</th></tr></thead>
       <tbody>${rows}</tbody>
     </table>
     <div class="bottom">
-      <section class="totals alone">
-        <div class="row${confirmed ? "" : " grand solo"}"><span>مجموع المنتجات</span><span>${escapeHtml(formatMad(order.itemsSubtotal))}</span></div>
+      <div class="totals">
+        <div class="field subtotal"><span>مجموع المنتجات</span><span>${escapeHtml(formatMad(order.itemsSubtotal))}</span></div>
         ${amounts}
-      </section>
+      </div>
+      <p class="note">${escapeHtml(footnote[stage])}</p>
     </div>
-    <p class="footnote">${escapeHtml(footnote[stage])}</p>
   `;
 }
