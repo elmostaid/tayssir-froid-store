@@ -1,5 +1,5 @@
 import { escapeHtml } from "@/lib/pdf/htmlFallback";
-import { STORE_WEBSITE, buildLetterhead, type StoreContact } from "@/lib/pdf/docParts";
+import { STORE_WEBSITE, buildLetterhead, keepCodesTogether, type StoreContact } from "@/lib/pdf/docParts";
 import { formatMad } from "@/lib/format";
 import { DELIVERY_AVAILABILITY, DELIVERY_COST_TIMING } from "@/lib/delivery";
 import { SALE_CONFIRMED_STATUSES, type OrderStatus } from "@/lib/orders/orderStatus";
@@ -40,7 +40,7 @@ export function buildCustomerReceiptBodyHtml(
     .map(
       (item, index) => `<tr>
         <td class="n">${index + 1}</td>
-        <td class="name">${escapeHtml(item.productNameSnapshot)}</td>
+        <td class="name">${keepCodesTogether(escapeHtml(item.productNameSnapshot))}</td>
         <td class="qty">${item.quantity}</td>
         <td class="money">${escapeHtml(formatMad(item.unitPriceSnapshot))}</td>
         <td class="money">${escapeHtml(formatMad(item.lineTotal))}</td>

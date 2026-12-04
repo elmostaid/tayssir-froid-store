@@ -50,3 +50,11 @@ export function buildLetterhead(args: {
 
 /** مربع فارغ حقيقي (~5.5 ملم) للعلامة بالقلم. */
 export const CHECKBOX = `<span class="box"></span>`;
+
+/**
+ * رموز الموديلات والمراجع (WD-80، LG-450، R410A-11) ما كيتقسموش على جوج أسطر
+ * عند الشرطة: كيتلفّو فـ<span class="nobr">. كيتطبّق على نص مُهرَّب (escapeHtml).
+ */
+export function keepCodesTogether(escaped: string): string {
+  return escaped.replace(/[A-Za-z0-9]+(?:[-/.][A-Za-z0-9]+)+/g, (code) => `<span class="nobr">${code}</span>`);
+}

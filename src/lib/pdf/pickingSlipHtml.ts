@@ -1,6 +1,6 @@
 import { displayCustomerAddress } from "@/lib/orders/customerAddress";
 import { escapeHtml } from "@/lib/pdf/htmlFallback";
-import { CHECKBOX, STORE_WEBSITE, buildLetterhead, type StoreContact } from "@/lib/pdf/docParts";
+import { CHECKBOX, STORE_WEBSITE, buildLetterhead, keepCodesTogether, type StoreContact } from "@/lib/pdf/docParts";
 import { splitProductNameSnapshot } from "@/lib/orders/productNameSnapshot";
 import { formatMad } from "@/lib/format";
 import type { AdminOrderDetail, AdminOrderItem } from "@/lib/queries/adminOrders";
@@ -34,9 +34,9 @@ export function buildPickingSlipBodyHtml(
     .map(
       ({ item, productName, variantName }, index) => `<tr>
         <td class="n">${index + 1}</td>
-        <td class="name">${escapeHtml(productName)}</td>
+        <td class="name">${keepCodesTogether(escapeHtml(productName))}</td>
         <td class="nowrap">${escapeHtml(item.skuSnapshot)}</td>
-        ${hasVariant ? `<td>${escapeHtml(variantName ?? "")}</td>` : ""}
+        ${hasVariant ? `<td>${keepCodesTogether(escapeHtml(variantName ?? ""))}</td>` : ""}
         <td class="qty">${item.quantity}</td>
         <td class="money">${escapeHtml(formatMad(item.unitPriceSnapshot))}</td>
         <td class="money">${escapeHtml(formatMad(item.lineTotal))}</td>
@@ -53,8 +53,10 @@ export function buildPickingSlipBodyHtml(
         <div class="item">${CHECKBOX}<span>تم جمع جميع المنتجات بالكميات المطلوبة.</span></div>
         <div class="item">${CHECKBOX}<span>تم التحقق من ملاحظات الزبون.</span></div>
         <div class="item">${CHECKBOX}<span>تمت مراجعة الطلبية قبل التغليف.</span></div>
-        <div class="fill-line"><span>عدد الكرطونات:</span><span class="fill"></span></div>
-        <div class="fill-line"><span>اسم أو توقيع المجهز:</span><span class="fill"></span></div>
+        <div class="fills">
+          <div class="fill-line cartons"><span>عدد الكرطونات:</span><span class="fill"></span></div>
+          <div class="fill-line signature"><span>اسم أو توقيع المجهز:</span><span class="fill"></span></div>
+        </div>
       </section>`
     : "";
 

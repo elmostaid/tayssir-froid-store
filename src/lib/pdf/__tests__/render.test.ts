@@ -3,11 +3,11 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { sql } from "@/lib/db";
-import { htmlToPdf, pdfAssets } from "@/lib/pdf/htmlToPdf";
+import { countPdfPages, htmlToPdf, htmlToPdfWithInfo, pdfAssets } from "@/lib/pdf/htmlToPdf";
 import { wrapHtmlDocument } from "@/lib/pdf/htmlFallback";
 import { buildPickingSlipBodyHtml, type SlipCopy } from "@/lib/pdf/pickingSlipHtml";
 import { storeContactFromSettings } from "@/lib/pdf/docParts";
-import { CATALOG_LINES } from "./catalogFixtures";
+import { CATALOG_LINES, ORDER_549_LINES } from "./catalogFixtures";
 import { buildCustomerReceiptBodyHtml } from "@/lib/pdf/customerReceiptHtml";
 import { ORDER_STATUS_LABELS } from "@/lib/orders/orderStatus";
 import type { AdminOrderDetail, AdminOrderItem } from "@/lib/queries/adminOrders";
@@ -196,9 +196,12 @@ const smallItems = [
 
 /** طلبية من n منتج من الكتالوج الحقيقي (أسماء طويلة وقصيرة، بعضها بمتغير). */
 function catalogOrder(n: number, extra: Partial<AdminOrderDetail> = {}) {
-  const items = CATALOG_LINES.slice(0, n).map((line, i) =>
-    item(i + 1, line.variant ? `${line.name} — ${line.variant}` : line.name, line.sku, [12.5, 35, 80, 4, 150, 22][i % 6], [1, 2, 3, 10, 1, 5][i % 6])
-  );
+  // أكثر من 62: كنعاودو الكتالوج بـSKU جديد (TF-QA-63…) باش كل منتج يبقى مميز.
+  const items = Array.from({ length: n }, (_, i) => {
+    const line = CATALOG_LINES[i % CATALOG_LINES.length];
+    const sku = i < CATALOG_LINES.length ? line.sku : `TF-QA-${i + 1}`;
+    return item(i + 1, line.variant ? `${line.name} — ${line.variant}` : line.name, sku, [12.5, 35, 80, 4, 150, 22][i % 6], [1, 2, 3, 10, 1, 5][i % 6]);
+  });
   const subtotal = items.reduce((sum, it) => sum + Number(it.lineTotal), 0);
   return {
     order: { ...baseOrder, itemsSubtotal: subtotal.toFixed(2), deliveryFee: "45.00", finalTotal: (subtotal + 45).toFixed(2), ...extra },
@@ -207,6 +210,66 @@ function catalogOrder(n: number, extra: Partial<AdminOrderDetail> = {}) {
   };
 }
 const mad = (n: number) => new Intl.NumberFormat("ar-MA", { minimumFractionDigits: 2 }).format(n);
+
+/** قواعد استغلال الورقة (AGENTS.md) على PDF مقروء صفحة بصفحة. */
+function expectPaperRules(
+  pages: { width: number; height: number; text: string }[],
+  items: AdminOrderItem[],
+  orderNumber: string,
+  copy: SlipCopy,
+  // أسماء طويلة بزاف (2–3 أسطر للمنتج): الخط ما كيتصغّرش، فقاعدة الـ20 ما كتطبقش.
+  { twentyPerPage = true }: { twentyPerPage?: boolean } = {}
+) {
+  if (twentyPerPage) expect(pages.length, "≥ 20 منتج فالورقة").toBeLessThanOrEqual(Math.max(1, Math.ceil(items.length / 20)));
+  const skuPage = new Map<string, number>();
+  pages.forEach((p, i) => {
+    expect(p.width).toBeCloseTo(A4.width, 0);
+    expect(p.height).toBeCloseTo(A4.height, 0);
+    const pt = squash(p.text);
+    expect(pt, `ترقيم الصفحة ${i + 1}`).toContain(squash(`${orderNumber} · ${i + 1} / ${pages.length}`));
+    const onPage = items.filter((it) => pt.includes(squash(it.skuSnapshot)));
+    for (const it of onPage) skuPage.set(it.skuSnapshot, i);
+    // ما كاينش صفحة فيها غير الحسابات/المراجعة.
+    expect(onPage.length, `منتجات فالصفحة ${i + 1}`).toBeGreaterThan(0);
+    expectHas(pt, "الكمية"); // رأس الجدول متكرر
+    if (twentyPerPage && i < pages.length - 1) expect(onPage.length, `الصفحة ${i + 1} مستغلة`).toBeGreaterThanOrEqual(20);
+    const last = i === pages.length - 1;
+    expect(contains(pt, "مجموع المنتجات"), `الحسابات فالصفحة الأخيرة فقط (${i + 1})`).toBe(last);
+    if (copy === "work") expect(contains(pt, "اسم أو توقيع المجهز")).toBe(last);
+  });
+  const all = squash(pages.map((p) => p.text).join("\n"));
+  for (const it of items) {
+    expect(all.split(squash(it.skuSnapshot)).length - 1, `${it.skuSnapshot} مرة وحدة`).toBe(1);
+    // السطر كامل فصفحة وحدة: الاسم (والمتغير) فنفس صفحة الـSKU.
+    expect(missingWords(pages[skuPage.get(it.skuSnapshot)!].text, it.productNameSnapshot), `${it.skuSnapshot} مقسوم`).toEqual([]);
+  }
+}
+
+/**
+ * نسخة طبق الأصل ديال الطلبية الحقيقية TF-2026-0549 (17 منتج، 38 قطعة): نفس
+ * الأسماء والـSKU والكميات والأثمنة، وبيانات الزبون مبدّلة بنص وهمي بنفس الطول.
+ */
+function order549Replica() {
+  const lines: [string, string, number, number][] = ORDER_549_LINES;
+  const items = lines.map(([name, sku, price, qty], i) => item(i + 1, name, sku, price, qty));
+  const subtotal = items.reduce((sum, it) => sum + Number(it.lineTotal), 0);
+  return {
+    order: {
+      ...baseOrder,
+      id: 549,
+      orderNumber: "TF-2026-0549",
+      customerName: "زبون مخفي ا",
+      customerPhone: "06XXXXXXXX",
+      customerCity: "مدينة",
+      customerAddress: "عنوان م",
+      customerNotes: "ملاحظة الزبون مخفية للخصوصية بنفس الطول تقريبا",
+      itemsSubtotal: subtotal.toFixed(2),
+      deliveryFee: "35.00",
+      finalTotal: (subtotal + 35).toFixed(2),
+    },
+    items,
+  };
+}
 
 describe("بون الطلبية PDF (الإصلاح الخامس)", () => {
   test("طلبية صغيرة (3): صفحة A4 وحدة، الرأس كامل، المجاميع، وبلا أي معلومة داخلية", async () => {
@@ -287,39 +350,134 @@ describe("بون الطلبية PDF (الإصلاح الخامس)", () => {
     expect(buildPickingSlipBodyHtml(baseOrder, smallItems)).not.toContain("note-box");
   });
 
-  for (const [copy, n, expectedPages] of [
-    ["main", 15, 1],
-    ["main", 30, 2],
-    ["main", 62, 3],
-    ["work", 15, 1],
-    ["work", 30, 2],
-    ["work", 62, 3],
-  ] as const) {
-    test(`${copy} · ${n} منتج: ${expectedPages} صفحة، كل منتج مرة وحدة، رأس الجدول وترقيم «k / ${expectedPages}» فكل صفحة، بلا صفحة فارغة`, async () => {
-      const { order, items, subtotal } = catalogOrder(n);
-      const pdf = await slipPdf(order, items, copy);
-      saveSample(`${copy}-${n}-items.pdf`, pdf);
-      const { pages, text } = await readPdf(pdf);
-      expect(pages).toHaveLength(expectedPages);
-      const t = squash(text);
-      for (const it of items) expect(t.split(it.skuSnapshot).length - 1, it.skuSnapshot).toBe(1);
-      pages.forEach((p, i) => {
-        expect(p.width).toBeCloseTo(A4.width, 0);
-        expect(p.height).toBeCloseTo(A4.height, 0);
-        expect(squash(p.text)).toContain(squash(`${order.orderNumber} · ${i + 1} / ${expectedPages}`));
-        // ما كاينش صفحة فارغة: كل صفحة فيها منتجات (برأس الجدول) ولا الحسابات.
-        const hasItems = items.some((it) => p.text.includes(it.skuSnapshot));
-        if (hasItems) expectHas(p.text, "الكمية");
-        expect(hasItems || contains(p.text, "مجموع المنتجات")).toBe(true);
+  // ── استغلال الورقة (الإصلاح السادس، قواعد AGENTS.md) ────────────────────
+  // نفس القواعد لكل عدد منتجات وفجوج النسخ:
+  // - ≥ 20 منتج فالورقة: عدد الصفحات ≤ ⌈n / 20⌉، وكل صفحة غير الأخيرة فيها ≥ 20 منتج.
+  // - كل منتج مرة وحدة، وسطرو كامل فصفحة وحدة (الاسم مع الـSKU).
+  // - رأس الجدول ورقم الطلبية والترقيم «k / n» فكل صفحة.
+  // - ما كاينش صفحة فيها غير الحسابات/المراجعة: كل صفحة فيها منتجات، والحسابات فالأخيرة.
+  for (const copy of ["main", "work"] as const) {
+    for (const n of [3, 10, 15, 17, 20, 25, 30, 40, 62, 100]) {
+      test(`${copy} · ${n} منتج: ≤ ⌈${n}/20⌉ صفحة، بلا سطر مقسوم، بلا صفحة حسابات وحدها، ورأس وترقيم فكل صفحة`, async () => {
+        const { order, items, subtotal } = catalogOrder(n, { customerNotes: "اتصل قبل التوصيل من فضلك" });
+        const pdf = await slipPdf(order, items, copy);
+        saveSample(`${copy}-${n}-items.pdf`, pdf);
+        const { pages, text } = await readPdf(pdf);
+        expectPaperRules(pages, items, order.orderNumber, copy);
+        if (n <= 20) expect(pages).toHaveLength(1);
+        const t = squash(text);
+        expect(t).toContain(squash(mad(subtotal)));
+        expect(t).toContain(squash(mad(subtotal + 45)));
+        // النقطتين «:» كيتحركو مع اتجاه الكتابة: «مجموعالقطع:50» ولا «مجموعالقطع50:».
+        expect(t).toMatch(new RegExp(`مجموعالقطع:?${items.reduce((s, it) => s + it.quantity, 0)}(?!\\d)`));
+        expect(t).not.toContain("977");
+        expect(contains(t, "المراجعة النهائية")).toBe(copy === "work");
       });
-      expect(t).toContain(squash(mad(subtotal)));
-      expect(t).toContain(squash(mad(subtotal + 45)));
-      // النقطتين «:» كيتحركو مع اتجاه الكتابة: «مجموعالقطع:50» ولا «مجموعالقطع50:».
-      expect(t).toMatch(new RegExp(`مجموعالقطع:?${items.reduce((s, it) => s + it.quantity, 0)}(?!\\d)`));
-      expect(t).not.toContain("977");
-      expect(contains(t, "المراجعة النهائية")).toBe(copy === "work");
-    });
+    }
   }
+
+  test("نسخة طبق الأصل (بيانات زبون مخفية) ديال TF-2026-0549 — 17 منتج / 38 قطعة: البون والتجهيز فصفحة وحدة بكل شي", async () => {
+    const { order, items } = order549Replica();
+    for (const copy of ["main", "work"] as const) {
+      const pdf = await slipPdf(order, items, copy);
+      saveSample(`549-replica-${copy}.pdf`, pdf);
+      const { pages, text } = await readPdf(pdf);
+      expect(pages, copy).toHaveLength(1);
+      expectPaperRules(pages, items, order.orderNumber, copy);
+      const t = squash(text);
+      expect(t).toMatch(/مجموعالقطع:?38(?!\d)/);
+      for (const s of ["875,50", "35,00", "910,50", "مكينة الصابون اوتومتيك جميع المقاسات الثمن حسب المقاس", order.customerNotes!]) {
+        expectHas(t, s);
+      }
+      if (copy === "work") for (const s of ["المراجعة النهائية", "عدد الكرطونات", "اسم أو توقيع المجهز"]) expectHas(t, s);
+    }
+  });
+
+  test("حالات صعبة: أسماء طويلة بزاف، ملاحظة طويلة عربية/فرنسية، بلا ملاحظة، بلا مصاريف توصيل — كل المعلومات كاملة وبنفس القواعد", async () => {
+    const longNote = [
+      "Appeler avant la livraison SVP, le client travaille jusqu'à 18h — اتصل قبل ما توصل",
+      "الباب الخلفي ديال المحل، حدا الفرّان، ما تحطش الكارطونة فالشمس حيت فيها غاز",
+      "Vérifier le modèle exact de la carte avant l'emballage (LG / Samsung / Midea)",
+    ].join("\n");
+    const longName = (i: number) =>
+      `كارت إلكترونية أصلية للمكيف الهوائي موديل ${i} مع جهاز التحكم عن بعد وجميع الكابلات — Carte électronique d'origine climatiseur`;
+    const cases = [
+      { label: "long-names-20", n: 20, note: "اتصل قبل التوصيل", long: true, fee: true },
+      { label: "long-note-17", n: 17, note: longNote, long: false, fee: true },
+      { label: "no-note-25", n: 25, note: null, long: false, fee: true },
+      { label: "no-fee-30", n: 30, note: longNote, long: true, fee: false },
+    ];
+    for (const c of cases) {
+      const built = catalogOrder(c.n, { customerNotes: c.note });
+      const items = c.long ? built.items.map((it, i) => ({ ...it, productNameSnapshot: longName(i + 1) })) : built.items;
+      const order = c.fee ? built.order : { ...built.order, deliveryFee: null, finalTotal: null };
+      for (const copy of ["main", "work"] as const) {
+        const pdf = await slipPdf(order, items, copy);
+        saveSample(`case-${c.label}-${copy}.pdf`, pdf);
+        const { pages, text } = await readPdf(pdf);
+        expectPaperRules(pages, items, order.orderNumber, copy, { twentyPerPage: !c.long });
+        const t = squash(text);
+        // ما كيتحيد ولا كيتقصّر والو: الأسماء والملاحظة كاملين.
+        for (const it of items) expectHas(t, it.productNameSnapshot);
+        if (c.note) for (const line of c.note.split("\n")) expectHas(t, line);
+        else expectHasNot(t, "ملاحظة الزبون");
+        if (!c.fee) expectHas(t, "يُحدَّد بعد تأكيد التوصيل");
+      }
+    }
+  });
+
+  test("الكثافة: ما كيتضغط والو إلا إلى كان كيوفّر صفحة، والخط والمربعات بنفس الحجم فكل الدرجات", async () => {
+    const { fontCss, logoDataUri } = pdfAssets();
+    const doc = (n: number, copy: SlipCopy) => {
+      const { order, items } = catalogOrder(n, { customerNotes: "اتصل قبل التوصيل" });
+      return wrapHtmlDocument("x", buildPickingSlipBodyHtml(order, items, { logoSrc: logoDataUri, contact: CONTACT, copy }), {
+        mode: "pdf",
+        fontCss,
+        pageLabel: order.orderNumber,
+      });
+    };
+    // صغيرة: الكثافة العادية (والو ما تضغط).
+    expect((await htmlToPdfWithInfo(doc(3, "work"))).density).toBe(0);
+    // الطلبية اللي كتخرج فجوج صفحات بالعادية كترجع وحدة غير بالمسافات.
+    const info549 = await htmlToPdfWithInfo(wrapHtmlDocument("x", buildPickingSlipBodyHtml(order549Replica().order, order549Replica().items, { logoSrc: logoDataUri, contact: CONTACT, copy: "work" }), { mode: "pdf", fontCss, pageLabel: "TF-2026-0549" }));
+    expect(info549.pages).toBe(1);
+    expect(info549.density).toBeGreaterThan(0);
+    // الدرجات كتغيّر غير المسافات: حتى حجم خط ولا مربع ما كيتبدّل.
+    const css = doc(3, "work");
+    for (const rule of css.match(/:root\[data-density="\d"\][^}]*\}/g) ?? []) {
+      expect(rule).not.toMatch(/font-size|--box|width:\s*5/);
+    }
+    expect(countPdfPages(await htmlToPdf(doc(62, "main")))).toBe(3);
+  });
+
+  test("صفحة الطباعة المباشرة: نفس اختيار الكثافة فالمتصفح، والتجهيز ديال 0549 كيطبع فورقة وحدة", async () => {
+    const puppeteer = (await import("puppeteer-core")).default;
+    const { existsSync } = await import("node:fs");
+    const executablePath = [process.env.PDF_CHROMIUM_PATH, "/opt/pw-browsers/chromium-1243/chrome-linux64/chrome", "/usr/bin/google-chrome", "/usr/bin/chromium"].find(
+      (p): p is string => !!p && existsSync(p)
+    );
+    const browser = await puppeteer.launch({ executablePath, headless: true, args: ["--no-sandbox"] });
+    try {
+      const page = await browser.newPage();
+      const { fontCss } = pdfAssets();
+      const { order, items } = order549Replica();
+      const html = wrapHtmlDocument("x", buildPickingSlipBodyHtml(order, items, { contact: CONTACT, copy: "work" }), {
+        mode: "print",
+        pageLabel: order.orderNumber,
+      }).replace("</style>", `${fontCss} body { font-family: "PdfSans"; }</style>`);
+      await page.setContent(html, { waitUntil: "load" });
+      await page.evaluate(() => document.fonts.ready.then(() => window.dispatchEvent(new Event("beforeprint"))));
+      const density = await page.evaluate(() => document.documentElement.getAttribute("data-density"));
+      expect(density).not.toBeNull();
+      const pdf = Buffer.from(await page.pdf({ format: "A4", printBackground: true, preferCSSPageSize: true }));
+      saveSample("549-replica-work-direct-print.pdf", pdf);
+      expect(countPdfPages(pdf)).toBe(1);
+      // زر الطباعة ما كيبانش فالورقة.
+      expectHasNot(squash((await readPdf(pdf)).text), "طباعة أو حفظ PDF");
+    } finally {
+      await browser.close();
+    }
+  });
 
   test("المبالغ المسجلة فقط: بلا مصاريف توصيل مسجلة، ما كاينش مبلغ نهائي مفترض", async () => {
     const pdf = await slipPdf({ ...baseOrder, deliveryFee: null, finalTotal: null }, smallItems);

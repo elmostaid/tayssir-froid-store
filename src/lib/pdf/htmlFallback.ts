@@ -13,19 +13,32 @@ export function escapeHtml(value: string): string {
 }
 
 // نفس الهوية البصرية ديال البون الأصلي (الشعار، الخط التركوازي، رأس الجدول
-// التركوازي، المبلغ النهائي بالبرتقالي)، مع التحسينات العملية مدموجة فيه:
-// رقم الطلبية واضح، ترقيم المنتجات، الكمية بارزة، ملاحظة الزبون فإطار،
-// وفنسخة التجهيز: مربعات التأشير والمراجعة النهائية. الألوان كتتطبع حتى
-// بالأبيض والأسود (رمادي فاتح/متوسط، والكتابة فوقهم واضحة).
+// التركوازي، المبلغ النهائي بالبرتقالي)، مع التحسينات العملية مدموجة فيه.
+//
+// ## استغلال الورقة (قواعد إلزامية لكل مستند طباعة — انظر AGENTS.md)
+//
+// كل المسافات (لا أحجام الخط) متغيّرات CSS، بثلاث درجات كثافة:
+//   0 = عادية، 1 = مضغوطة، 2 = مضغوطة جداً
+// htmlToPdf يجرّب الدرجات حسب الحاجة ويختار أقل عدد صفحات (بأقل ضغط)، وصفحة
+// الطباعة المباشرة كتقدّر نفس الشي فالمتصفح (fitScript أسفله). أي قالب جديد
+// يستعمل هاد المتغيّرات كيستافد أوتوماتيكياً.
+//
+// الحسابات والمراجعة ما كيتفصلوش على آخر سطر فالجدول (break-before: avoid):
+// إلا ما بقاتش بلاصة، كيمشي معاهم آخر سطر على الأقل — ما كاينش صفحة فيها
+// غير الحسابات.
 const SHARED_STYLES = `
-  @page { size: A4; margin: 12mm 12mm 14mm; }
+  :root { --gap: 12px; --cell-py: 5px; --cell-px: 8px; --lh: 1.3; --logo-h: 48px; --head-pb: 10px; --field-mb: 4px; --note-py: 8px; --review-py: 9px; --check-my: 3px; }
+  :root[data-density="1"] { --gap: 8px; --cell-py: 3px; --lh: 1.2; --logo-h: 42px; --head-pb: 7px; --field-mb: 2px; --note-py: 6px; --review-py: 7px; --check-my: 2px; }
+  :root[data-density="2"] { --gap: 6px; --cell-py: 2px; --cell-px: 6px; --lh: 1.12; --logo-h: 38px; --head-pb: 5px; --field-mb: 1px; --note-py: 4px; --review-py: 5px; --check-my: 1px; }
+
+  @page { size: A4; margin: 10mm 10mm 13mm; }
   * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   body { font-family: "Segoe UI", Tahoma, Arial, sans-serif; padding: 24px; margin: 0; color: #292524; background: #fff; }
   @media print { body { padding: 0; } }
 
   /* الرأس الأصلي: الشعار، العنوان، والخط التركوازي — ورقم الطلبية كبير فالجهة الأخرى. */
-  .letterhead { display: flex; align-items: center; gap: 12px; border-bottom: 2px solid #03AFB9; padding-bottom: 10px; margin-bottom: 12px; }
-  .letterhead .logo { height: 48px; }
+  .letterhead { display: flex; align-items: center; gap: 12px; border-bottom: 2px solid #03AFB9; padding-bottom: var(--head-pb); margin-bottom: var(--gap); }
+  .letterhead .logo { height: var(--logo-h); }
   .letterhead .title-block { flex: 1; }
   .letterhead h1 { font-size: 18px; margin: 0; }
   .letterhead .copy-badge { display: inline-block; margin-inline-start: 6px; padding: 1px 8px; border: 1px solid #028189; border-radius: 999px; font-size: 11px; font-weight: 600; color: #028189; vertical-align: middle; }
@@ -38,60 +51,96 @@ const SHARED_STYLES = `
 
   /* بيانات الزبون: نفس سطور «التسمية … القيمة» الأصلية، فجوج أعمدة. */
   .customer { display: grid; grid-template-columns: 1fr 1fr; column-gap: 28px; }
-  .field { display: flex; justify-content: space-between; gap: 10px; margin-bottom: 4px; font-size: 13px; }
+  .field { display: flex; justify-content: space-between; gap: 10px; margin-bottom: var(--field-mb); font-size: 13px; }
   .field span:first-child { color: #737373; white-space: nowrap; }
   .field span:last-child { max-width: 75%; text-align: left; unicode-bidi: plaintext; overflow-wrap: anywhere; }
   .customer .field span:last-child { font-weight: 600; }
 
   /* ملاحظة الزبون: إطار بلون المحل فوق الجدول، كل سطر كيبقى سطر. */
-  .note-box { margin-top: 10px; padding: 8px 12px; background: #fff1e9; border: 1px solid #FB5A01; border-inline-start-width: 4px; border-radius: 6px; break-inside: avoid; page-break-inside: avoid; }
+  .note-box { margin-top: var(--gap); padding: var(--note-py) 12px; background: #fff1e9; border: 1px solid #FB5A01; border-inline-start-width: 4px; border-radius: 6px; break-inside: avoid; page-break-inside: avoid; }
   .note-box .title { font-size: 12px; font-weight: bold; color: #d94e00; margin-bottom: 2px; }
-  .note-box .text { font-size: 15px; line-height: 1.5; white-space: pre-line; unicode-bidi: plaintext; text-align: start; overflow-wrap: anywhere; }
+  .note-box .text { font-size: 15px; line-height: 1.45; white-space: pre-line; unicode-bidi: plaintext; text-align: start; overflow-wrap: anywhere; }
 
   /* الجدول الأصلي (رأس تركوازي)، مع الترقيم والكمية بارزة. */
-  table { width: 100%; border-collapse: collapse; margin-top: 12px; }
+  table { width: 100%; border-collapse: collapse; margin-top: var(--gap); }
   thead { display: table-header-group; }
   tr { break-inside: avoid; page-break-inside: avoid; }
-  th, td { border: 1px solid #e5e5e5; padding: 5px 8px; font-size: 13px; line-height: 1.3; text-align: right; }
+  th, td { border: 1px solid #e5e5e5; padding: var(--cell-py) var(--cell-px); font-size: 13px; line-height: var(--lh); text-align: right; }
   th { background: #03AFB9; color: #fff; white-space: nowrap; }
   td { unicode-bidi: plaintext; }
   .n { width: 22px; text-align: center; }
   td.n { color: #737373; font-size: 11px; }
   td.name { font-weight: bold; font-size: 15px; }
   .qty { text-align: center; }
-  td.qty { font-weight: bold; font-size: 18px; }
-  td.nowrap, td.money { white-space: nowrap; }
+  td.qty { font-weight: bold; font-size: 18px; line-height: 1.1; }
+  td.nowrap, td.money, .nobr { white-space: nowrap; }
   .check { width: 34px; text-align: center; }
-  .box { display: inline-block; width: 5.5mm; height: 5.5mm; border: 1.5px solid #292524; border-radius: 3px; background: #fff; vertical-align: middle; }
-  .items-summary { margin-top: 5px; font-size: 13px; font-weight: bold; color: #292524; }
-  /* نسخة التجهيز: عمود المربعات زايد، فالسطر شوية أضيق باش تبقى فنفس عدد الصفحات. */
-  .slip.work th, .slip.work td { padding: 4px 6px; }
+  .box { display: inline-block; width: 5.5mm; height: 5.5mm; border: 1.5px solid #292524; border-radius: 3px; background: #fff; vertical-align: middle; flex: none; }
+  .items-summary { margin-top: 4px; font-size: 13px; font-weight: bold; color: #292524; break-before: avoid; page-break-before: avoid; }
+  /* نسخة التجهيز: عمود المربعات زايد، فالسطر شوية أضيق. */
+  .slip.work th, .slip.work td { padding-inline: 6px; }
   .slip.work td.name { font-size: 14px; }
   .slip.work td.money, .slip.work td.nowrap { font-size: 12px; }
 
-  /* الحسابات الأصلية: المبلغ النهائي كبير بالبرتقالي. ديما مجموعين مع المراجعة. */
-  .bottom { break-inside: avoid; page-break-inside: avoid; }
-  /* نسخة التجهيز: المراجعة والحسابات جنب لجنب باش يبقاو فنفس الصفحة. */
-  .bottom-row { display: block; }
-  .bottom.work .bottom-row { display: flex; gap: 16px; align-items: flex-start; }
-  .bottom.work .bottom-row > * { flex: 1; }
-  .totals { margin-top: 12px; }
+  /* أسفل المستند: الحسابات (والمراجعة فنسخة التجهيز) كتلة وحدة صغيرة، مربوطة
+     بآخر سطر فالجدول باش ما تبقاش وحدها فصفحة. */
+  .bottom { margin-top: var(--gap); break-before: avoid; page-break-before: avoid; }
+  .bottom-row { break-inside: avoid; page-break-inside: avoid; }
+  .bottom.work .bottom-row { display: flex; gap: 14px; align-items: flex-start; }
+  .bottom.work .bottom-row > * { flex: 1; min-width: 0; }
   .totals .field.subtotal { font-weight: bold; }
   .totals .pending { color: #737373; }
-  .field.total-final { margin-top: 8px; padding-top: 8px; border-top: 1px solid #292524; font-size: 16px; font-weight: bold; align-items: baseline; }
+  .field.total-final { margin-top: 6px; padding-top: 6px; border-top: 1px solid #292524; font-size: 16px; font-weight: bold; align-items: baseline; }
   .field.total-final span:first-child { color: #292524; }
   .field.total-final span:last-child { color: #FB5A01; font-size: 20px; }
   .field.total-final.pending span:last-child { color: #737373; font-size: 13px; font-weight: normal; }
 
-  /* المراجعة النهائية (نسخة التجهيز فقط). */
-  .review { margin-top: 12px; padding: 10px 12px; border: 1px solid #03AFB9; border-radius: 8px; background: #fff; }
-  .review h2 { font-size: 13px; margin: 0 0 6px; color: #028189; }
-  .review .item { display: flex; align-items: center; gap: 8px; margin: 5px 0; font-size: 13px; }
-  .review .fill-line { display: flex; align-items: flex-end; gap: 6px; margin-top: 10px; font-size: 13px; white-space: nowrap; }
-  .review .fill { flex: 1; border-bottom: 1px dotted #292524; height: 16px; }
+  /* المراجعة النهائية (نسخة التجهيز فقط): مربعات واضحة، وعدد الكرطونات
+     والتوقيع فسطر واحد بدل جوج. */
+  .review { padding: var(--review-py) 12px; border: 1px solid #03AFB9; border-radius: 8px; background: #fff; }
+  .review h2 { font-size: 13px; margin: 0 0 3px; color: #028189; }
+  .review .item { display: flex; align-items: center; gap: 8px; margin: var(--check-my) 0; font-size: 13px; line-height: 1.25; }
+  .review .fills { display: flex; gap: 12px; margin-top: 6px; }
+  .review .fill-line { display: flex; align-items: flex-end; gap: 5px; font-size: 13px; white-space: nowrap; }
+  .review .fill-line.cartons { flex: 0 0 38%; }
+  .review .fill-line.signature { flex: 1; }
+  .review .fill { flex: 1; min-width: 24px; border-bottom: 1px dotted #292524; height: 16px; }
 
-  .note { margin-top: 14px; font-size: 12px; color: #737373; }
+  .note { margin: var(--gap) 0 0; font-size: 12px; color: #737373; break-before: avoid; page-break-before: avoid; }
 `;
+
+/**
+ * صفحة الطباعة المباشرة (والاحتياط HTML): نفس اختيار الكثافة ديال htmlToPdf،
+ * ولكن بتقدير فالمتصفح — كنقيسو المحتوى بعرض A4 القابل للطباعة ونختارو أقل
+ * عدد صفحات بأقل ضغط، قبل الطباعة.
+ */
+const FIT_SCRIPT = `<script>
+(function () {
+  var MM = 96 / 25.4, W = 190 * MM, H = 274 * MM;
+  function estimate() {
+    var root = document.documentElement, body = document.body;
+    var saved = body.getAttribute("style") || "";
+    body.setAttribute("style", saved + ";width:" + W + "px;padding:0;margin:0");
+    var hidden = Array.prototype.slice.call(document.querySelectorAll(".print-button,.fallback-notice"));
+    hidden.forEach(function (el) { el.style.display = "none"; });
+    var best = null;
+    for (var d = 0; d <= 2; d++) {
+      root.setAttribute("data-density", String(d));
+      var h = body.scrollHeight;
+      var thead = document.querySelector("thead");
+      var th = thead ? thead.getBoundingClientRect().height : 0;
+      var pages = h <= H ? 1 : 1 + Math.ceil((h - H) / (H - th));
+      if (!best || pages < best.pages) best = { d: d, pages: pages };
+      if (pages === 1) break;
+    }
+    hidden.forEach(function (el) { el.style.display = ""; });
+    body.setAttribute("style", saved);
+    root.setAttribute("data-density", String(best.d));
+  }
+  window.addEventListener("load", estimate);
+  window.addEventListener("beforeprint", estimate);
+})();
+</script>`;
 
 /** رقم الطلبية وترقيم الصفحات أسفل كل صفحة (CSS page margin boxes). */
 function pageFooterCss(label: string): string {
@@ -142,6 +191,7 @@ ${extraStyles}
 <body>
   ${banner}
   ${bodyHtml}
+  ${mode === "pdf" ? "" : FIT_SCRIPT}
 </body>
 </html>`;
 }

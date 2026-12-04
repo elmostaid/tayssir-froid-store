@@ -105,8 +105,22 @@ async function getBrowser(): Promise<Browser> {
   return browser;
 }
 
-/** HTML كامل (بخطوطو ولوغو مدمجين) ← PDF A4 حقيقي. */
-export async function htmlToPdf(html: string): Promise<Buffer> {
+/** عدد صفحات PDF من البايتات (كل صفحة كائن «/Type /Page»، والشجرة «/Pages»). */
+export function countPdfPages(pdf: Uint8Array): number {
+  const text = Buffer.from(pdf).toString("latin1");
+  return (text.match(/\/Type\s*\/Page(?![a-z])/g) ?? []).length;
+}
+
+/** درجات الكثافة المعرّفة فـSHARED_STYLES (htmlFallback.ts): 0 عادية ← 2 مضغوطة جداً. */
+export const DENSITY_LEVELS = [0, 1, 2] as const;
+
+/**
+ * استغلال الورقة (قاعدة إلزامية لكل مستند — AGENTS.md): كنطبعو بالكثافة
+ * العادية؛ إلى خرج المستند فأكثر من صفحة، كنجربو الدرجات المضغوطة (غير
+ * المسافات كتصغر، الخط والمعلومات كيبقاو كاملين) ونختارو أقل عدد صفحات بأقل
+ * ضغط. هكا البون اللي كيقرب يدخل فصفحة كيدخل، والحسابات ما كتبقاش وحدها.
+ */
+export async function htmlToPdfWithInfo(html: string): Promise<{ pdf: Buffer; pages: number; density: number }> {
   const browser = await getBrowser();
   const page = await browser.newPage();
   try {
@@ -119,14 +133,26 @@ export async function htmlToPdf(html: string): Promise<Buffer> {
     await page.setContent(html, { waitUntil: "load", timeout: 20_000 });
     // الخطوط المدمجة خاصها تكون واجدة قبل الطباعة، وإلا كيطلع خط احتياطي.
     await page.evaluate(() => document.fonts.ready.then(() => document.fonts.size));
-    const pdf = await page.pdf({
-      format: "A4",
-      printBackground: true,
-      preferCSSPageSize: true,
-      timeout: 30_000,
-    });
-    return Buffer.from(pdf);
+
+    let best: { pdf: Buffer; pages: number; density: number } | null = null;
+    for (const density of DENSITY_LEVELS) {
+      await page.evaluate((d) => {
+        document.documentElement.setAttribute("data-density", String(d));
+      }, density);
+      const pdf = Buffer.from(
+        await page.pdf({ format: "A4", printBackground: true, preferCSSPageSize: true, timeout: 30_000 })
+      );
+      const pages = countPdfPages(pdf);
+      if (!best || pages < best.pages) best = { pdf, pages, density };
+      if (best.pages <= 1) break;
+    }
+    return best!;
   } finally {
     await page.close().catch(() => {});
   }
+}
+
+/** HTML كامل (بخطوطو ولوغو مدمجين) ← PDF A4 حقيقي، بأقل عدد صفحات ممكن. */
+export async function htmlToPdf(html: string): Promise<Buffer> {
+  return (await htmlToPdfWithInfo(html)).pdf;
 }
