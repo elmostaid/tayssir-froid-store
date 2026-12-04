@@ -34,7 +34,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
 
   return renderDocumentPdf({
     title: `بون الطلبية ${order.orderNumber}`,
-    filename: `order-${order.orderNumber}${copy === "work" ? "-preparation" : ""}.pdf`,
+    filename: `order-${order.orderNumber}-${copy === "work" ? "preparation" : "bon"}.pdf`,
     buildBody: (logoSrc) => buildPickingSlipBodyHtml(order, items, { logoSrc, contact, copy }),
     pageLabel: order.orderNumber,
     logLabel: `picking-slip.pdf (${orderId})`,

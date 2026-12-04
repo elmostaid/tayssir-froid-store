@@ -24,7 +24,7 @@ These rules are permanent standards. Every print document must follow them, and 
 These rules exist because a phone (Chrome on Android) once reopened an old prep slip saved in Downloads under the same name, after the layout had already been fixed on the server.
 
 1. **Every click generates a new PDF from the order's current data.** There is no server cache: responses use `Cache-Control: private, no-store` (`renderDocumentPdf`, `src/lib/pdf/pdfResponse.ts`). Never store, pre-generate or memoize a document file.
-2. **Every file name is unique.** It holds the order number, the document type and the generation time (Africa/Casablanca), for example `order-TF-2026-0549-preparation-20261204-034718.pdf` (`uniqueFilename` + `documentStamp`). New documents must pass a typed filename to `renderDocumentPdf`.
+2. **Every file name is unique.** It holds the order number, the document type and the generation time (Africa/Casablanca), for example `order-TF-2026-0549-bon-20261204-034718.pdf` (main slip), `order-TF-2026-0549-preparation-20261204-034718.pdf` (prep copy) and `order-TF-AB12CD34EF-receipt-20261204-034718.pdf` (receipt) (`uniqueFilename` + `documentStamp`). New documents must pass a typed filename to `renderDocumentPdf`.
 3. **Download links never reuse a URL.** Buttons that open a document use `FreshPdfLink` (`src/components/admin/FreshPdfLink.tsx`), which adds `v=<timestamp>` on each click, so the browser cannot reopen an earlier download.
 4. **Every file is traceable.** Responses carry `X-Document-Generated-At` and `X-Document-Build` (commit), and the PDF title includes the generation time.
 5. These rules never override the paper rules above. Layout, colours and fonts stay as approved.

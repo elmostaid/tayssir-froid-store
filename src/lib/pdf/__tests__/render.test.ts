@@ -679,7 +679,8 @@ describe("المسارات (route handlers) مع أحدث البيانات", () 
     // اسم ملف فريد فكل توليد (فيه الوقت بتوقيت المغرب): الهاتف ما يقدرش يفتح
     // ملف قديم بنفس الاسم بلاصة الجديد. والنسخة ووقت التوليد فالرؤوس.
     expect(work.headers.get("content-disposition")).toMatch(/filename="order-[\w-]+-preparation-\d{8}-\d{6}\.pdf"/);
-    expect(res.headers.get("content-disposition")).toMatch(/filename="order-[\w-]+-\d{8}-\d{6}\.pdf"/);
+    // البون الرئيسي: رقم الطلبية + النوع «bon» + وقت الإنشاء.
+    expect(res.headers.get("content-disposition")).toMatch(/filename="order-[\w-]+-bon-\d{8}-\d{6}\.pdf"/);
     expect(res.headers.get("content-disposition")).not.toContain("preparation");
     expect(work.headers.get("x-document-generated-at")).toMatch(/^\d{8}-\d{6}$/);
     expect(work.headers.get("x-document-build")).toBeTruthy();
