@@ -615,6 +615,30 @@ afterAll(async () => {
   await sql`delete from public.products where id = ${productId}`;
 });
 
+describe("ملف جديد فكل نقرة (بلا ملف قديم من ذاكرة الهاتف)", () => {
+  test("اسم الملف فيه وقت التوليد بتوقيت المغرب، وكيتبدّل من ثانية لأخرى", async () => {
+    const { documentStamp, uniqueFilename } = await import("@/lib/pdf/pdfResponse");
+    const at = new Date("2026-12-04T03:42:15Z");
+    const a = documentStamp(at);
+    // الساعة حسب قاعدة المناطق الزمنية (Africa/Casablanca)، ماشي إزاحة مكتوبة باليد.
+    const hh = new Intl.DateTimeFormat("en-GB", { timeZone: "Africa/Casablanca", hour: "2-digit", hourCycle: "h23" }).format(at);
+    expect(a.file).toBe(`20261204-${hh}4215`);
+    expect(a.label).toBe(`04/12/2026 ${hh}:42`);
+    expect(documentStamp(new Date("2026-12-04T03:42:16Z")).file).not.toBe(a.file);
+    expect(uniqueFilename("order-TF-2026-0549-preparation.pdf", a.file)).toBe(`order-TF-2026-0549-preparation-${a.file}.pdf`);
+    expect(uniqueFilename("order-TF ب/0549.pdf", a.file)).toBe(`order-TF___0549-${a.file}.pdf`);
+  });
+
+  test("زر البون فلوحة الإدارة كيزيد v=<الوقت> للرابط فكل نقرة", async () => {
+    const { readFileSync } = await import("node:fs");
+    const page = readFileSync("src/app/admin/(protected)/orders/[id]/page.tsx", "utf8");
+    expect(page.match(/<FreshPdfLink\s+href=\{`\/admin\/orders\/\$\{order\.id\}\/picking-slip\.pdf/g)).toHaveLength(2);
+    expect(page).not.toMatch(/<a\s+href=\{`\/admin\/orders\/\$\{order\.id\}\/picking-slip/);
+    const link = readFileSync("src/components/admin/FreshPdfLink.tsx", "utf8");
+    expect(link).toContain('searchParams.set("v", String(Date.now()))');
+  });
+});
+
 describe("المسارات (route handlers) مع أحدث البيانات", () => {
   test("بعد تعديل بيانات الزبون والملاحظة: البون الجديد فيه القيم الجديدة فقط", async () => {
     const { updateOrderCustomer } = await import("@/lib/orders/updateOrderCustomer");
@@ -652,7 +676,13 @@ describe("المسارات (route handlers) مع أحدث البيانات", () 
     // ?copy=work: نسخة التجهيز — نفس البيانات + المراجعة النهائية.
     const work = await GET(new Request("http://test.local/x?copy=work"), { params: Promise.resolve({ id: String(orderId) }) });
     expect(work.headers.get("content-type")).toBe("application/pdf");
-    expect(work.headers.get("content-disposition")).toContain("-preparation.pdf");
+    // اسم ملف فريد فكل توليد (فيه الوقت بتوقيت المغرب): الهاتف ما يقدرش يفتح
+    // ملف قديم بنفس الاسم بلاصة الجديد. والنسخة ووقت التوليد فالرؤوس.
+    expect(work.headers.get("content-disposition")).toMatch(/filename="order-[\w-]+-preparation-\d{8}-\d{6}\.pdf"/);
+    expect(res.headers.get("content-disposition")).toMatch(/filename="order-[\w-]+-\d{8}-\d{6}\.pdf"/);
+    expect(res.headers.get("content-disposition")).not.toContain("preparation");
+    expect(work.headers.get("x-document-generated-at")).toMatch(/^\d{8}-\d{6}$/);
+    expect(work.headers.get("x-document-build")).toBeTruthy();
     const wt = squash((await readPdf(Buffer.from(await work.arrayBuffer()))).text);
     expectHas(wt, "Karim Benali");
     expectHas(wt, "المراجعة النهائية");

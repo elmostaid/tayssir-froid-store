@@ -20,6 +20,7 @@ import { DeliveryFeeForm } from "@/components/admin/DeliveryFeeForm";
 import { ActualDeliveryCostForm } from "@/components/admin/ActualDeliveryCostForm";
 import { CartonCountForm } from "@/components/admin/CartonCountForm";
 import { CopyBonButton } from "@/components/admin/CopyBonButton";
+import { FreshPdfLink } from "@/components/admin/FreshPdfLink";
 import { DeleteOrderButton } from "@/components/admin/DeleteOrderButton";
 import { RetryPurchaseButton } from "@/components/admin/RetryPurchaseButton";
 import { CopyDeliveryInfoButton } from "@/components/admin/CopyDeliveryInfoButton";
@@ -109,22 +110,18 @@ export default async function AdminOrderDetailPage({ params }: Props) {
             اتصال بالزبون
           </a>
           <CopyBonButton order={order} items={items} />
-          <a
+          <FreshPdfLink
             href={`/admin/orders/${order.id}/picking-slip.pdf`}
-            target="_blank"
-            rel="noopener noreferrer"
             className="rounded-lg border border-brand-turquoise bg-brand-turquoise-tint px-3 py-2 text-xs font-semibold text-brand-turquoise-dark"
           >
             تحميل / طباعة البون PDF
-          </a>
-          <a
+          </FreshPdfLink>
+          <FreshPdfLink
             href={`/admin/orders/${order.id}/picking-slip.pdf?copy=work`}
-            target="_blank"
-            rel="noopener noreferrer"
             className="rounded-lg border border-neutral-300 px-3 py-2 text-xs font-semibold text-neutral-700"
           >
             بون التجهيز (داخلي) PDF
-          </a>
+          </FreshPdfLink>
           <CopyDeliveryInfoButton order={order} />
           <a
             href={`/order/${order.publicReference}`}
