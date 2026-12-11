@@ -22,6 +22,10 @@ export type OrderStatus = (typeof ORDER_STATUSES)[number];
 // المعمَّمة في actions.ts) — يُستعمل هنا وهناك حتى يبقى مصدر القرار واحداً.
 export const RESTOCKING_STATUSES: readonly OrderStatus[] = ["cancelled", "returned"];
 
+// الطلبيات التي لم تُؤكَّد بعد — وحدها قابلة للإلغاء الجماعي، وعليها يعمل
+// فلتر «غير مؤكدة منذ…».
+export const UNCONFIRMED_STATUSES: readonly OrderStatus[] = ["new", "needs_review", "contacted"];
+
 // مصدر وحيد لتسميات الحالة بالعربية — يُستعمل في كل مكان (قائمة الطلبات،
 // صفحة تفاصيل الطلب، نموذج تغيير الحالة، سجل الحالات) بدل تكرار نفس
 // القاموس في عدة ملفات (كان يسبب تعارضاً عند إضافة/حذف حالة).
@@ -85,6 +89,8 @@ export const CANCELLATION_REASONS = [
   "duplicate",
   "out_of_stock",
   "other",
+  // طلب لا يبلغ الحد الأدنى للبيع بالجملة (الكمية أو المبلغ) — أُضيف 2026-12-12.
+  "wholesale_minimum_not_met",
 ] as const;
 
 export type CancellationReason = (typeof CANCELLATION_REASONS)[number];
@@ -98,6 +104,7 @@ export const CANCELLATION_REASON_LABELS: Record<CancellationReason, string> = {
   duplicate: "طلب مكرَّر",
   out_of_stock: "غير متوفّر في المخزون",
   other: "سبب آخر",
+  wholesale_minimum_not_met: "غير مستوفية لشروط البيع بالجملة",
 };
 
 /** `other` وحده يُلزَم بملاحظة — بلا شرح لا يُجيب شيئاً. */

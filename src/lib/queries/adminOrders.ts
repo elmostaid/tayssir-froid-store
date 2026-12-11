@@ -27,6 +27,10 @@ export type AdminOrderListItem = {
   createdAt: string;
   /** website | whatsapp | phone | store | other — انظر lib/orders/orderSource. */
   source: string;
+  /** لحظة الأرشفة — null = في القائمة اليومية. الأرشفة لا تغيّر الحالة. */
+  archivedAt?: string | null;
+  archivedBy?: string | null;
+  cancellationReason?: string | null;
 };
 
 export type AdminOrderDetail = AdminOrderListItem & {
@@ -86,16 +90,28 @@ export type AdminOrderStatusHistoryEntry = {
 
 export type AdminOrderFilters = {
   query?: string;
-  status?: OrderStatus;
+  /** "unconfirmed" = جديد + يحتاج مراجعة + تم التواصل. */
+  status?: OrderStatus | "unconfirmed";
   city?: string;
   dateFrom?: string;
   dateTo?: string;
+  /** القائمة اليومية (false، الافتراضي) أو الأرشيف (true). */
+  archived?: boolean;
+  /** غير مؤكدة أُنشئت قبل أكثر من هذا العدد من الساعات (يفرض «غير مؤكدة»). */
+  unconfirmedOlderThanHours?: number;
 };
 
 export async function listAdminOrders(
   filters: AdminOrderFilters = {}
 ): Promise<AdminOrderListItem[]> {
-  const { query, status, city, dateFrom, dateTo } = filters;
+  const { query, city, dateFrom, dateTo } = filters;
+  const archived = filters.archived === true;
+  const olderThanHours =
+    Number.isFinite(filters.unconfirmedOlderThanHours) && (filters.unconfirmedOlderThanHours ?? 0) > 0
+      ? Math.floor(filters.unconfirmedOlderThanHours as number)
+      : null;
+  const unconfirmed = filters.status === "unconfirmed" || olderThanHours !== null;
+  const status = unconfirmed || filters.status === "unconfirmed" ? null : filters.status ?? null;
   const pattern = query?.trim() ? `%${query.trim()}%` : null;
 
   const rows = await sql<
@@ -112,23 +128,30 @@ export async function listAdminOrders(
       final_total: string | null;
       created_at: string;
       source: string;
+      archived_at: string | null;
+      archived_by: string | null;
+      cancellation_reason: string | null;
     }[]
   >`
     select id, order_number, public_reference, status, customer_name,
       customer_phone, customer_city, items_subtotal, delivery_fee, final_total,
-      created_at, source
+      created_at, source, archived_at, archived_by, cancellation_reason
     from public.orders
     where (${pattern}::text is null
         or order_number ilike ${pattern}
         or public_reference ilike ${pattern}
         or customer_phone ilike ${pattern}
         or customer_name ilike ${pattern})
-      and (${status ?? null}::text is null or status = ${status ?? null})
+      and (archived_at is not null) = ${archived}
+      and (${status}::text is null or status = ${status})
+      and (not ${unconfirmed} or status in ('new', 'needs_review', 'contacted'))
+      and (${olderThanHours}::int is null or created_at < now() - make_interval(hours => ${olderThanHours}::int))
       and (${city?.trim() || null}::text is null or customer_city ilike ${city ? `%${city.trim()}%` : null})
       and (${dateFrom ?? null}::date is null or created_at >= ${dateFrom ?? null}::date)
       and (${dateTo ?? null}::date is null or created_at < (${dateTo ?? null}::date + interval '1 day'))
     order by
-      case status when 'new' then 0 else 1 end asc,
+      case when ${archived} then 1 when status = 'new' then 0 else 1 end asc,
+      case when ${archived} then archived_at end desc nulls last,
       created_at desc
   `;
 
@@ -145,7 +168,18 @@ export async function listAdminOrders(
     finalTotal: r.final_total,
     createdAt: r.created_at,
     source: r.source,
+    archivedAt: r.archived_at,
+    archivedBy: r.archived_by,
+    cancellationReason: r.cancellation_reason,
   }));
+}
+
+/** عدد الطلبيات المؤرشفة — لرابط «الأرشيف (N)» في رأس صفحة الطلبات. */
+export async function countArchivedOrders(): Promise<number> {
+  const rows = await sql<{ count: number }[]>`
+    select count(*)::int as count from public.orders where archived_at is not null
+  `;
+  return rows[0]?.count ?? 0;
 }
 
 export async function countNewOrders(): Promise<number> {
@@ -302,9 +336,13 @@ export async function getAdminOrderById(id: number): Promise<AdminOrderDetail | 
       origin_reference: string | null;
       ad_consent: string;
       ad_consent_source: string | null;
+      archived_at: string | null;
+      archived_by: string | null;
+      cancellation_reason: string | null;
     }[]
   >`
     select id, order_number, public_reference, status, customer_name,
+      archived_at, archived_by, cancellation_reason,
       customer_phone, customer_city, customer_address, customer_notes,
       items_subtotal, carton_count, delivery_fee, actual_delivery_cost,
       final_total, created_at, source,
@@ -346,6 +384,9 @@ export async function getAdminOrderById(id: number): Promise<AdminOrderDetail | 
     originReference: row.origin_reference,
     adConsent: row.ad_consent,
     adConsentSource: row.ad_consent_source,
+    archivedAt: row.archived_at,
+    archivedBy: row.archived_by,
+    cancellationReason: row.cancellation_reason,
   };
 }
 

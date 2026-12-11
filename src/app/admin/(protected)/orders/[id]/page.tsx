@@ -21,7 +21,8 @@ import { ActualDeliveryCostForm } from "@/components/admin/ActualDeliveryCostFor
 import { CartonCountForm } from "@/components/admin/CartonCountForm";
 import { CopyBonButton } from "@/components/admin/CopyBonButton";
 import { FreshPdfLink } from "@/components/admin/FreshPdfLink";
-import { DeleteOrderButton } from "@/components/admin/DeleteOrderButton";
+import { UnarchiveOrderButton } from "@/components/admin/UnarchiveOrderButton";
+import { CANCELLATION_REASON_LABELS, type CancellationReason } from "@/lib/orders/orderStatus";
 import { RetryPurchaseButton } from "@/components/admin/RetryPurchaseButton";
 import { CopyDeliveryInfoButton } from "@/components/admin/CopyDeliveryInfoButton";
 import { CustomerInfoCard } from "@/components/admin/CustomerInfoCard";
@@ -70,9 +71,25 @@ export default async function AdminOrderDetailPage({ params }: Props) {
 
   return (
     <div>
-      <Link href="/admin/orders" className="text-xs text-neutral-500 hover:underline">
-        ← الرجوع إلى الطلبات
+      <Link href={order.archivedAt ? "/admin/orders/archived" : "/admin/orders"} className="text-xs text-neutral-500 hover:underline">
+        {order.archivedAt ? "← الرجوع إلى الأرشيف" : "← الرجوع إلى الطلبات"}
       </Link>
+
+      {order.archivedAt && (
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-neutral-300 bg-neutral-50 p-3">
+          <div className="text-sm text-neutral-700">
+            <p className="font-semibold">طلبية مؤرشفة</p>
+            <p className="text-xs text-neutral-500">
+              أُرشفت {new Date(order.archivedAt).toLocaleString("ar-MA")}
+              {order.archivedBy ? ` (${order.archivedBy})` : ""}
+              {order.cancellationReason
+                ? ` · سبب الإلغاء: ${CANCELLATION_REASON_LABELS[order.cancellationReason as CancellationReason] ?? order.cancellationReason}`
+                : ""}
+            </p>
+          </div>
+          {owner && <UnarchiveOrderButton orderId={order.id} />}
+        </div>
+      )}
 
       <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
@@ -387,7 +404,11 @@ export default async function AdminOrderDetailPage({ params }: Props) {
       <div className="mt-4 rounded-xl border border-neutral-200 bg-white p-4">
         <h2 className="text-sm font-semibold text-neutral-800">حالة الطلب</h2>
         <div className="mt-2">
-          <OrderStatusForm orderId={order.id} currentStatus={order.status} />
+          {order.archivedAt ? (
+            <p className="text-xs text-neutral-500">الطلبية مؤرشفة — أخرجها من الأرشيف قبل أي تغيير في حالتها.</p>
+          ) : (
+            <OrderStatusForm orderId={order.id} currentStatus={order.status} />
+          )}
         </div>
 
         <h3 className="mt-4 text-xs font-semibold text-neutral-600">سجل الحالات</h3>
@@ -410,25 +431,6 @@ export default async function AdminOrderDetailPage({ params }: Props) {
         </div>
       </div>
 
-      {/* حذف نهائي — إجراء استثنائي، لا طريقة الإلغاء اليومية.
-          لا يظهر إلا على طلب منتهٍ (ملغى أو راجع): الإلغاء هو ما يُرجع المخزون
-          ويُسجّل السبب ويحفظ السطور والتاريخ والإسناد. وبلا هذا الشرط كان
-          الحذف صار مسار الإلغاء الفعلي — 38 طلباً محذوفاً مقابل طلب واحد
-          أُلغي بالطريقة الصحيحة. الشرطان (Owner + ملغى) يُفحصان من جديد
-          داخل deleteOrder نفسه. */}
-      {isOwnerAdmin(admin) && (order.status === "cancelled" || order.status === "returned") && (
-        <div className="mt-4 rounded-xl border border-red-200 bg-white p-4">
-          <h2 className="text-sm font-semibold text-red-700">حذف الطلب نهائياً</h2>
-          <p className="mt-1 text-xs leading-relaxed text-neutral-600">
-            يمحو الطلب وسطوره وسجل حالاته نهائياً، ولا يمكن التراجع. المخزون
-            رُجِّع عند الإلغاء فلا يُرجَّع مرتين. تبقى لقطة الطلب وسبب الحذف
-            في سجل الحذف وحده — فلا تحذف إلا ما لا تحتاج الإجابة عنه لاحقاً.
-          </p>
-          <div className="mt-3">
-            <DeleteOrderButton orderId={order.id} orderNumber={order.orderNumber} />
-          </div>
-        </div>
-      )}
     </div>
   );
 }

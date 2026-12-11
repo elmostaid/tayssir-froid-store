@@ -1,21 +1,22 @@
 import Link from "@/components/Link";
 import { redirect } from "next/navigation";
 import { getAdminUser, isOwnerAdmin } from "@/lib/auth/requireAdmin";
-import { ORDER_SOURCE_BADGE_CLASSES, orderSourceLabel } from "@/lib/orders/orderSource";
-import { listAdminOrders, ORDER_STATUSES, type OrderStatus } from "@/lib/queries/adminOrders";
-import { ORDER_STATUS_LABELS, ORDER_STATUS_BADGE_CLASSES } from "@/lib/orders/orderStatus";
+import { countArchivedOrders, listAdminOrders, ORDER_STATUSES, type OrderStatus } from "@/lib/queries/adminOrders";
+import { ORDER_STATUS_LABELS } from "@/lib/orders/orderStatus";
 import { formatMad } from "@/lib/format";
 import { isPayableTotalFinal, orderPayableTotal } from "@/lib/orders/orderTotals";
 import { countPendingWhatsappLeads } from "@/lib/queries/whatsappLeads";
 import { loadSection } from "@/lib/admin/sectionData";
 import { SectionUnavailable } from "@/components/admin/SectionUnavailable";
+import { OrdersBulkList } from "@/components/admin/OrdersBulkList";
+import { UNCONFIRMED_AGE_OPTIONS, ageHours } from "@/lib/orders/bulkOrders.shared";
 
 export const dynamic = "force-dynamic";
 
 export const metadata = { title: "الطلبات" };
 
 type Props = {
-  searchParams: Promise<{ q?: string; status?: string; city?: string; from?: string; to?: string; deleted?: string }>;
+  searchParams: Promise<{ q?: string; status?: string; city?: string; from?: string; to?: string; age?: string }>;
 };
 
 export default async function AdminOrdersPage({ searchParams }: Props) {
@@ -23,13 +24,14 @@ export default async function AdminOrdersPage({ searchParams }: Props) {
   if (!admin) redirect("/admin/login");
   const owner = isOwnerAdmin(admin);
 
-  const { q, status, city, from, to, deleted } = await searchParams;
-  const validStatus = ORDER_STATUSES.includes(status as OrderStatus) ? (status as OrderStatus) : undefined;
+  const { q, status, city, from, to, age } = await searchParams;
+  const validStatus: OrderStatus | "unconfirmed" | undefined =
+    status === "unconfirmed" ? "unconfirmed" : ORDER_STATUSES.includes(status as OrderStatus) ? (status as OrderStatus) : undefined;
+  const olderThanHours = ageHours(age);
 
-  // استعلامان فقط، فهما دون حدّ التزامن (ثلاثة) ويبقى للـlayout سلوت في
-  // المجمّع. لكن فشل أيٍّ منهما كان يُسقط الصفحة كلها؛ الآن يسقط قسمه وحده،
-  // ولا يُعرَض «0 طلب» أو قائمة فارغة في مكان قائمة لم تصل.
-  const [ordersResult, pendingWhatsappLeadsResult] = await Promise.all([
+  // ثلاثة استعلامات، في حدّ التزامن. فشل أيٍّ منها يُسقط قسمه وحده، ولا
+  // يُعرَض «0 طلب» أو قائمة فارغة في مكان قائمة لم تصل.
+  const [ordersResult, pendingWhatsappLeadsResult, archivedCountResult] = await Promise.all([
     loadSection(
       () =>
         listAdminOrders({
@@ -38,11 +40,14 @@ export default async function AdminOrdersPage({ searchParams }: Props) {
           city,
           dateFrom: from,
           dateTo: to,
+          unconfirmedOlderThanHours: olderThanHours,
         }),
       "orders.list"
     ),
     loadSection(() => countPendingWhatsappLeads(), "orders.pendingWhatsappLeads"),
+    loadSection(() => countArchivedOrders(), "orders.archivedCount"),
   ]);
+  const archivedCount = archivedCountResult.ok ? archivedCountResult.value : null;
 
   const orders = ordersResult.ok ? ordersResult.value : null;
   const pendingWhatsappLeads = pendingWhatsappLeadsResult.ok
@@ -54,6 +59,12 @@ export default async function AdminOrdersPage({ searchParams }: Props) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-xl font-bold text-neutral-800">الطلبات</h1>
         <div className="flex flex-wrap items-center gap-2">
+          <Link
+            href="/admin/orders/archived"
+            className="flex min-h-9 items-center gap-1.5 rounded-full border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-600"
+          >
+            الأرشيف{archivedCount !== null ? ` (${archivedCount})` : ""}
+          </Link>
           <Link
             href="/admin/orders/whatsapp"
             className="flex min-h-9 items-center gap-1.5 rounded-full border border-green-300 bg-green-50 px-3 py-1.5 text-xs font-semibold text-green-700"
@@ -76,14 +87,6 @@ export default async function AdminOrdersPage({ searchParams }: Props) {
         </div>
       </div>
 
-      {/* رسالة نجاح بعد حذف طلب — القائمة أدناه مُعاد جلبها أصلاً
-          (force-dynamic + revalidatePath)، فما يظهر هنا هو الحالة بعد الحذف. */}
-      {deleted && (
-        <p className="mt-3 rounded-lg bg-green-50 px-3 py-2 text-sm font-semibold text-green-800">
-          تم حذف الطلب <span dir="ltr">{deleted}</span> نهائياً.
-        </p>
-      )}
-
       <form action="/admin/orders" method="GET" className="mt-4 flex flex-col gap-2 sm:flex-row sm:flex-wrap">
         <input
           type="search"
@@ -98,9 +101,23 @@ export default async function AdminOrdersPage({ searchParams }: Props) {
           className="min-h-11 rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm"
         >
           <option value="">كل الحالات</option>
+          <option value="unconfirmed">كل غير المؤكدة</option>
           {ORDER_STATUSES.map((s) => (
             <option key={s} value={s}>
               {ORDER_STATUS_LABELS[s]}
+            </option>
+          ))}
+        </select>
+        <select
+          name="age"
+          defaultValue={olderThanHours ? age : ""}
+          aria-label="غير مؤكدة منذ"
+          className="min-h-11 rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm"
+        >
+          <option value="">غير مؤكدة منذ…</option>
+          {UNCONFIRMED_AGE_OPTIONS.map((o) => (
+            <option key={o.value} value={o.value}>
+              {o.label}
             </option>
           ))}
         </select>
@@ -125,62 +142,24 @@ export default async function AdminOrdersPage({ searchParams }: Props) {
       ) : orders.length === 0 ? (
         <p className="mt-6 text-sm text-neutral-500">لا توجد طلبات مطابقة.</p>
       ) : (
-        <div className="mt-4 flex flex-col gap-2">
-          {orders.map((order) => (
-            <Link
-              key={order.id}
-              href={`/admin/orders/${order.id}`}
-              /*
-               * صفٌّ واحد من بين عشرات في هذه اللائحة. والجلب المسبق
-               * الافتراضي يُطلق طلب `.rsc` لكل صفٍّ يدخل الشاشة — ولا
-               * أحد يفتح إلا واحداً أو اثنين. القياس على نسخة حقيقية:
-               * فتح هذه اللائحة وحدها كان يُطلق 50 نداء مصادقة نحو
-               * Supabase. صفحة التفاصيل ليست ثقيلة ولا بطيئة، فالجلب
-               * المسبق هنا كلفةٌ بلا مقابل.
-               */
-              prefetch={false}
-              className="flex items-center justify-between gap-3 rounded-xl border border-neutral-200 bg-white p-4"
-            >
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <span dir="ltr" className="font-mono text-sm font-semibold text-neutral-800">
-                    {order.orderNumber}
-                  </span>
-                  <span
-                    className={`shrink-0 rounded-full px-2 py-0.5 text-xs ${ORDER_STATUS_BADGE_CLASSES[order.status]}`}
-                  >
-                    {ORDER_STATUS_LABELS[order.status]}
-                  </span>
-                  {/* الموقع هو الأصل الصامت؛ نُظهر الوسم لما جاء من قناة أخرى. */}
-                  {order.source !== "website" && (
-                    <span
-                      className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold ${
-                        ORDER_SOURCE_BADGE_CLASSES[
-                          order.source as keyof typeof ORDER_SOURCE_BADGE_CLASSES
-                        ] ?? "bg-neutral-100 text-neutral-600"
-                      }`}
-                    >
-                      {orderSourceLabel(order.source)}
-                    </span>
-                  )}
-                </div>
-                <p className="truncate text-xs text-neutral-500">
-                  {order.customerName} · {order.customerCity} ·{" "}
-                  <span dir="ltr">{order.customerPhone}</span>
-                </p>
-              </div>
-              <div className="shrink-0 text-left text-sm font-semibold text-neutral-800">
-                {formatMad(orderPayableTotal(order))}
-                {!isPayableTotalFinal(order) && (
-                  <p className="text-[11px] font-normal text-amber-700">بلا توصيل بعد</p>
-                )}
-                <p className="text-xs font-normal text-neutral-500">
-                  {new Date(order.createdAt).toLocaleString("ar-MA")}
-                </p>
-              </div>
-            </Link>
-          ))}
-        </div>
+        <OrdersBulkList
+          owner={owner}
+          mode="active"
+          orders={orders.map((order) => ({
+            id: order.id,
+            orderNumber: order.orderNumber,
+            status: order.status,
+            source: order.source,
+            customerName: order.customerName,
+            customerCity: order.customerCity,
+            customerPhone: order.customerPhone,
+            totalLabel: formatMad(orderPayableTotal(order)),
+            totalPending: !isPayableTotalFinal(order),
+            createdAt: order.createdAt,
+            archivedAt: order.archivedAt ?? null,
+            cancellationReason: order.cancellationReason ?? null,
+          }))}
+        />
       )}
     </div>
   );
