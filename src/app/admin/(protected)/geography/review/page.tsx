@@ -46,6 +46,7 @@ export default async function GeoReviewPage({ searchParams }: { searchParams: Pr
       <p className="mt-1 text-xs leading-relaxed text-neutral-500">
         القرار هنا يحدّد كيف تُقرأ الكتابة في التحليل فقط — <b>عنوان الطلبية الأصلي لا يتغير أبداً</b>.
         الكتابات الغامضة لا تُنسب تلقائياً لأي مدينة حتى تقرّر أنت. {all.length} كتابة مختلفة في كل الطلبيات.
+        بعد الحفظ تخرج الكتابة من هذه القائمة فوراً، وتجدها في «قرارات سابقة» حيث يمكن تغيير القرار أو إلغاؤه.
       </p>
       <nav className="mt-3 flex flex-wrap gap-2">
         <Link href="/admin/geography/review" className={chip(tab === "todo")}>تحتاج قراراً · {todo.length}</Link>

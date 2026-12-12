@@ -17,8 +17,21 @@ export function GeoFilterForm({
   categories: { id: number; name: string }[];
   cities: { code: string; name: string }[];
 }) {
+  const active =
+    params.preset !== "all" || Boolean(params.region) || Boolean(params.city) || params.categoryId !== null;
+  const summary = [
+    GEO_PRESET_LABELS[params.preset],
+    params.region ? (REGIONS as Record<string, string>)[params.region] ?? "غير محدّد" : null,
+    params.city ? cities.find((c) => c.code === params.city)?.name ?? null : null,
+    params.categoryId ? categories.find((c) => c.id === params.categoryId)?.name ?? null : null,
+  ].filter(Boolean).join(" · ");
   return (
-    <form action={action} method="GET" className="mt-3 grid grid-cols-2 gap-2 lg:grid-cols-6">
+    <details open={active} className="mt-3 rounded-xl border border-neutral-200 bg-white p-2">
+      <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-2 px-1 text-sm font-semibold text-neutral-700">
+        <span>الفترة والفلاتر</span>
+        <span className="truncate text-xs font-normal text-neutral-500">{summary}</span>
+      </summary>
+    <form action={action} method="GET" className="mt-2 grid grid-cols-2 gap-2 lg:grid-cols-6">
       <select name="p" defaultValue={params.preset} className={field} aria-label="الفترة">
         {Object.entries(GEO_PRESET_LABELS).map(([v, l]) => (
           <option key={v} value={v}>{l}</option>
@@ -52,6 +65,7 @@ export function GeoFilterForm({
         «فترة محددة» تستعمل التاريخين؛ باقي الفترات تتجاهلهما. فلتر القسم يحصر المبيعات والربح في منتجات ذلك القسم.
       </p>
     </form>
+    </details>
   );
 }
 

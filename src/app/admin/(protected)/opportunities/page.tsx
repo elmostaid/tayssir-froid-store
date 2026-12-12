@@ -112,7 +112,7 @@ export default async function OpportunitiesPage({ searchParams }: { searchParams
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <p className="text-[11px] text-neutral-500">#{index + 1} · أولوية {item.score}</p>
-                  <Link href={`/admin/customers/${token}`} className="block truncate font-bold text-neutral-800 hover:underline">
+                  <Link href={`/admin/customers/${token}`} className="block break-words font-bold text-neutral-800 hover:underline">
                     {c.name || "بلا اسم"}
                   </Link>
                   <p className="truncate text-xs text-neutral-500">{c.cityRaw || "—"}</p>

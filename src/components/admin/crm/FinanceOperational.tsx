@@ -29,7 +29,7 @@ export function OperationalMonthCard({ m, isCurrent }: { m: MonthOperational; is
     <section className="mt-4 rounded-xl border-2 border-brand-turquoise/40 bg-white p-4">
       <h2 className="text-base font-bold text-neutral-800">الصورة التشغيلية — {monthLabel(m.month)}</h2>
       <p className="mt-1 text-xs leading-relaxed text-neutral-500">
-        كل طلبية «مسلّمة» بتاريخ الطلبية، حتى قبل وصول فاتورة التوصيل — نفس أرقام التقارير. أقرب لليومي وأقل يقيناً من «الربح الحقيقي» أسفله.
+        كل طلبية «مسلّمة» بتاريخ الطلبية، حتى قبل وصول فاتورة التوصيل — نفس أرقام التقارير. أقرب لليومي وأقل يقيناً من «الربح المؤكد بالفواتير» أسفله.
       </p>
       <dl className="mt-3">
         <Line label={`المبيعات المحققة (${m.deliveredOrders} مسلّمة)`} cents={m.salesCents} />
