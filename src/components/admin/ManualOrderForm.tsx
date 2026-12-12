@@ -96,9 +96,15 @@ function Field({
 
 export function ManualOrderForm({
   initialDraft,
+  initialWarnings,
+  reorderOf,
   leadId,
   attemptKey,
 }: {
+  /** تنبيهات مرافقة للمسودّة الجاهزة (مثلاً: ثمن تغيّر منذ الطلبية السابقة). */
+  initialWarnings?: ImportIssue[];
+  /** «أعد الطلبية»: رقم الطلبية الأصلية — انظر lib/orders/reorderDraft.ts. */
+  reorderOf?: string;
   /** مسودّة جاهزة من تحويل طلب واتساب — انظر lib/orders/whatsappLeadDraft.ts. */
   initialDraft?: ImportedOrderDraft;
   /** وجوده يعني: هذا تحويل Lead لا طلب يدوي عادي — يُرسَل لـconvertWhatsappLeadAction. */
@@ -114,7 +120,8 @@ export function ManualOrderForm({
   // تحويل Lead يمرّ بمسار مختلف (قفل ذرّي يمنع تحويله مرتين) — انظر
   // convertWhatsappLead.ts. الشكل (OrderEditState) واحد فالحالتين.
   const action = leadId ? convertWhatsappLeadAction : createManualOrderAction;
-  const storageKey = manualDraftStorageKey(leadId);
+  // إعادة الطلبية بمفتاح مسودّة خاص بها: لا تختلط بمسودّة طلب يدوي آخر.
+  const storageKey = reorderOf ? `${manualDraftStorageKey()}:reorder:${reorderOf}` : manualDraftStorageKey(leadId);
   // بعد نجاح الحفظ: لا كتابة مؤجَّلة للمسودّة تعيدها بعد مسحها.
   const savedRef = useRef(false);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -148,7 +155,7 @@ export function ManualOrderForm({
     initialState
   );
   const [draft, setDraft] = useState<ImportedOrderDraft | null>(initialDraft ?? null);
-  const [warnings, setWarnings] = useState<ImportIssue[]>([]);
+  const [warnings, setWarnings] = useState<ImportIssue[]>(initialWarnings ?? []);
 
   // الحقول مُتحكَّم فيها: React 19 يُعيد ضبط الحقول غير المتحكَّم فيها بعد كل
   // إرسال، فكان حفظٌ فاشل يمحو اسم الزبون وهاتفه وعنوانه.
@@ -272,14 +279,16 @@ export function ManualOrderForm({
         </div>
       )}
       {leadId && <input type="hidden" name="leadId" value={leadId} />}
-      {!leadId && <ImportOrderPanel onDraft={applyDraft} />}
+      {!leadId && !reorderOf && <ImportOrderPanel onDraft={applyDraft} />}
 
       {draft && (
         <div className="rounded-xl border border-green-300 bg-green-50 p-3">
           <p className="text-sm font-bold text-green-800">
             {leadId
               ? `طلب واتساب: ${draft.items.length} منتجاً — راجع كل شيء أدناه، أضف اسم الزبون وهاتفه ومدينته من المحادثة، ثم أكّد.`
-              : `قُرئ البون: ${draft.items.length} منتجاً — راجع كل شيء أدناه ثم أكّد.`}
+              : reorderOf
+                ? `إعادة الطلبية ${reorderOf}: ${draft.items.length} منتجاً بالأثمنة الحالية — عدّل المنتجات والكميات كما تريد، ثم أكّد.`
+                : `قُرئ البون: ${draft.items.length} منتجاً — راجع كل شيء أدناه ثم أكّد.`}
           </p>
           <p className="mt-0.5 text-[11px] text-green-800">
             لم يُنشأ أي طلب بعد، ولم يتغيّر أي مخزون.

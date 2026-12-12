@@ -4,6 +4,9 @@ import tsconfigPaths from "vite-tsconfig-paths";
 
 export default defineConfig({
   plugins: [tsconfigPaths(), react()],
+  // «server-only» يرمي خارج بيئة React Server — الاختبارات تستورد وحدات
+  // الخادم مباشرة، فنعطيها نسخته الفارغة (نفس ما يفعله Next في الخادم).
+  resolve: { alias: { "server-only": new URL("./node_modules/server-only/empty.js", import.meta.url).pathname } },
   test: {
     environment: "jsdom",
     // المسار المُفعَّل للموافقة يبقى مُختبَراً؛ المسار المطفأ (الإنتاج) له اختباره الخاص.

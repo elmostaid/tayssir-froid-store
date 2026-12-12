@@ -1,4 +1,6 @@
 import { sql } from "@/lib/db";
+import { activeWebMinimum, belowMinimumMessage } from "@/lib/orders/minOrderTrial";
+import { casablancaToday } from "@/lib/crm/facts";
 import { getSettings } from "@/lib/queries/settings";
 import { isValidMoroccanPhone, normalizePhone } from "@/lib/phone";
 import { isRateLimited } from "@/lib/orders/rateLimit";
@@ -150,6 +152,14 @@ export async function createOrder(input: CreateOrderInput): Promise<CreateOrderR
     }
 
     const subtotal = sumLines(lineItems);
+
+    // تجربة الحد الأدنى لطلبيات الموقع (مطفأة افتراضياً). هذا المسار للموقع
+    // وحده؛ الطلبيات اليدوية وواتساب تمرّ من createManualOrder ولا يمسّها.
+    // الواجهة تمنع الإرسال قبل هذا؛ الفحص هنا دفاع إضافي لاستدعاء مباشر.
+    const webMinimum = activeWebMinimum(settings.webMinOrderTrial, casablancaToday());
+    if (webMinimum !== null && subtotal < webMinimum) {
+      return { ok: false, errors: [{ field: "general", message: belowMinimumMessage(webMinimum, subtotal) }] };
+    }
 
     // حُذف حاجز الحد الأدنى للطلب عمداً: كان يمنع زبوناً اختار فعلاً ما
     // يريد من إتمام طلبه، وهو أكبر نزيف في مسار الشراء. الكمية الدنيا لكل

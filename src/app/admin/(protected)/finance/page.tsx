@@ -3,6 +3,10 @@ import Link from "@/components/Link";
 import { getAdminUser, isOwnerAdmin } from "@/lib/auth/requireAdmin";
 import { formatMad } from "@/lib/format";
 import { getFinanceSummary, resolvePeriod, shiftPeriodKey } from "@/lib/settlements/financeSummary";
+import { loadSection } from "@/lib/admin/sectionData";
+import { loadOperationalFinance } from "@/lib/finance/operationalData";
+import { SectionUnavailable } from "@/components/admin/SectionUnavailable";
+import { GoalTracker, OperationalMonthCard, OperationalMonthsTable } from "@/components/admin/crm/FinanceOperational";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "الوضع المالي" };
@@ -48,6 +52,8 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
   const sp = await searchParams;
   const period = resolvePeriod(one(sp.m));
   const f = await getFinanceSummary(period);
+  // بعد الملخص لا بالتوازي معه: نفس سبب التسلسل في getFinanceSummary.
+  const operational = await loadSection(loadOperationalFinance, "finance-operational");
   const { cash, realized, returns, expenses } = f;
   const monthly = period.key !== "all";
 
@@ -84,6 +90,22 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
             شوف منذ البداية
           </Link>
         </p>
+      )}
+
+      {/* ── الصورة التشغيلية + الهدف (تكمّل الربح المؤكد بالفواتير ولا تعوّضه) ── */}
+      {!operational.ok ? (
+        <SectionUnavailable label="الصورة التشغيلية" />
+      ) : (
+        <>
+          {monthly && operational.value.monthsByKey.get(period.key) && (
+            <OperationalMonthCard
+              m={operational.value.monthsByKey.get(period.key)!}
+              isCurrent={period.key === operational.value.today.slice(0, 7)}
+            />
+          )}
+          {!monthly && <OperationalMonthsTable months={[...operational.value.monthsByKey.values()].reverse()} />}
+          <GoalTracker p={operational.value.progress} />
+        </>
       )}
 
       {/* ── الفلوس ── */}
@@ -156,7 +178,7 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
 
       {/* ── الربح ── */}
       <section className="mt-6 rounded-xl border border-neutral-200 bg-white p-4">
-        <h2 className="text-base font-bold text-neutral-800">الربح الحقيقي {monthly ? `— ${period.label}` : ""}</h2>
+        <h2 className="text-base font-bold text-neutral-800">الربح المؤكد بالفواتير {monthly ? `— ${period.label}` : ""}</h2>
         <p className="mt-1 text-xs text-neutral-500">
           {realized.orders.length} طلبية مسلّمة بفاتورة{monthly ? " (بتاريخ الفاتورة)" : ""}.
         </p>

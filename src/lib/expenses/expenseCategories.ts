@@ -2,7 +2,8 @@
  * تصنيفات مصاريف التشغيل — بلا أي استيراد لـ@/lib/db، حتى تُستورَد بأمان من
  * مكوّنات عميل ("use client") مثل نموذج إضافة المصروف.
  *
- * القائمة نفسها مكرَّرة كقيد check في القاعدة (هجرة 20260826000000): هنا
+ * القائمة نفسها مكرَّرة كقيد check في القاعدة (هجرة 20260826000000، ووُسّعت
+ * في 20261213000000 بـ«اشتراكات» و«ضرائب ورسوم»): هنا
  * للواجهة والتحقق المبكر، وهناك كحقيقة أخيرة لا يتجاوزها أي كود.
  */
 export const EXPENSE_CATEGORIES = [
@@ -13,6 +14,8 @@ export const EXPENSE_CATEGORIES = [
   "packaging",
   "supplies",
   "utilities",
+  "subscriptions",
+  "taxes_fees",
   "other",
 ] as const;
 
@@ -26,6 +29,8 @@ export const EXPENSE_CATEGORY_LABELS: Record<ExpenseCategory, string> = {
   packaging: "كرتون وتغليف",
   supplies: "لوازم",
   utilities: "ماء وكهرباء",
+  subscriptions: "اشتراكات (هاتف، إنترنت، برامج)",
+  taxes_fees: "ضرائب ورسوم إدارية وبنكية",
   other: "أخرى",
 };
 

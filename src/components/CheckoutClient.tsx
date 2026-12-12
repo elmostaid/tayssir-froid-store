@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import Link from "@/components/Link";
 import { useCart } from "@/components/CartProvider";
 import { formatMad } from "@/lib/format";
+import { belowMinimumMessage } from "@/lib/orders/minOrderTrial";
 import { cartItemKey } from "@/lib/cart/cartMath";
 import { isValidMoroccanPhone } from "@/lib/phone";
 import { buildWhatsAppLink } from "@/lib/whatsapp";
@@ -64,12 +65,19 @@ export function CheckoutClient({
   whatsappNumber,
   storeName,
   codEnabled,
+  minOrderMad = null,
 }: {
   whatsappNumber: string;
   storeName: string;
   codEnabled: boolean;
+  /**
+   * تجربة الحد الأدنى لطلب الموقع (مجموع المنتجات)، أو null حين لا حد —
+   * وهو الافتراضي. يُحسب في الخادم (lib/orders/minOrderTrial.ts).
+   */
+  minOrderMad?: number | null;
 }) {
   const { items, subtotal, isHydrated, clearCart } = useCart();
+  const belowMinimum = minOrderMad !== null && isHydrated && items.length > 0 && subtotal < minOrderMad;
   // مشتقّ من الإعداد المركزي، لا مكتوب في الكود — انظر lib/delivery.ts.
   const [fullName, setFullName] = useState("");
   const [phone, setPhone] = useState("");
@@ -260,6 +268,10 @@ export function CheckoutClient({
       );
       return;
     }
+    if (belowMinimum && minOrderMad !== null) {
+      setError(belowMinimumMessage(minOrderMad, subtotal));
+      return;
+    }
     if (!isValidMoroccanPhone(phone)) {
       setError("رقم الهاتف غير صحيح. يجب أن يكون رقماً مغربياً صالحاً (مثال: 0612345678).");
       return;
@@ -434,6 +446,15 @@ export function CheckoutClient({
         </p>
       </div>
 
+      {belowMinimum && minOrderMad !== null && (
+        <div className="mt-4 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900" role="status">
+          <p>{belowMinimumMessage(minOrderMad, subtotal)}</p>
+          <Link href="/cart" className="mt-1 inline-block font-semibold underline">
+            رجوع للسلة لإضافة منتجات
+          </Link>
+        </div>
+      )}
+
       {!codEnabled && (
         <div className="mt-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
           <p>
@@ -539,7 +560,7 @@ export function CheckoutClient({
 
         <button
           type="submit"
-          disabled={isSubmitting || !codEnabled}
+          disabled={isSubmitting || !codEnabled || belowMinimum}
           className="mt-1 rounded-full bg-brand-orange px-5 py-3 text-sm font-semibold text-white transition-colors hover:bg-brand-orange-dark disabled:opacity-60"
         >
           {isSubmitting ? "جارٍ الإرسال…" : "إرسال الطلب عبر واتساب"}

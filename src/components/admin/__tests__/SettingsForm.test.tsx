@@ -18,6 +18,7 @@ afterEach(() => {
 function baseSettings(overrides: Partial<StoreSettings> = {}): StoreSettings {
   return {
     minOrderAmountMad: 1000,
+    webMinOrderTrial: { enabled: false, amountMad: 200, startedOn: null, endsOn: null },
     deliveryFeePerCartonMad: 45,
     whatsappNumber: "+212722083458",
     storeCity: "مراكش - حي المحاميد",

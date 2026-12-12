@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { sql } from "@/lib/db";
 import { getAdminUser, isOwnerAdmin } from "@/lib/auth/requireAdmin";
 import { revalidateCatalog } from "@/lib/queries/catalogCache";
+import { addDays, casablancaToday } from "@/lib/crm/facts";
 
 export type SettingsActionState = { error: string | null; success?: boolean };
 
@@ -79,5 +80,47 @@ export async function updateSettings(
   revalidateCatalog();
   revalidatePath("/admin/settings");
 
+  return { error: null, success: true };
+}
+
+/**
+ * تجربة الحد الأدنى لطلبيات الموقع — إعداد منفصل عن باقي الإعدادات، بحفظ
+ * مستقل، حتى لا تُشغَّل أو تُطفأ بالخطأ مع تعديل آخر. التشغيل بلا تواريخ
+ * يبدأ اليوم ولمدة 4 أسابيع (28 يوماً) — مدة القياس المتفق عليها.
+ */
+export async function saveWebMinOrderTrialAction(
+  _prevState: SettingsActionState,
+  formData: FormData
+): Promise<SettingsActionState> {
+  const admin = await getAdminUser();
+  if (!admin) return { error: "غير مصرَّح بهذا الإجراء." };
+  if (!isOwnerAdmin(admin)) return { error: "هذا الإجراء مقصور على صاحب الحساب (Admin)." };
+
+  const enabled = formData.get("enabled") === "on";
+  const amountMad = Number(String(formData.get("amountMad") ?? "").replace(",", "."));
+  const day = /^\d{4}-\d{2}-\d{2}$/;
+  const today = casablancaToday();
+  let startedOn = String(formData.get("startedOn") ?? "").trim() || null;
+  let endsOn = String(formData.get("endsOn") ?? "").trim() || null;
+  if (!Number.isFinite(amountMad) || amountMad <= 0 || amountMad > 100_000) {
+    return { error: "مبلغ الحد الأدنى غير صالح." };
+  }
+  if ((startedOn && !day.test(startedOn)) || (endsOn && !day.test(endsOn))) {
+    return { error: "تاريخ غير صالح." };
+  }
+  if (enabled) {
+    startedOn = startedOn ?? today;
+    endsOn = endsOn ?? addDays(startedOn, 27);
+  }
+  if (startedOn && endsOn && endsOn < startedOn) return { error: "تاريخ النهاية قبل تاريخ البداية." };
+
+  const value = { enabled, amountMad, startedOn, endsOn };
+  await sql`
+    insert into public.settings (key, value) values ('web_min_order_trial', ${sql.json(value)})
+    on conflict (key) do update set value = excluded.value
+  `;
+  revalidatePath("/", "layout");
+  revalidateCatalog();
+  revalidatePath("/admin/settings");
   return { error: null, success: true };
 }

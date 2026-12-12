@@ -5,13 +5,14 @@ import { getAdminUser, isOwnerAdmin } from "@/lib/auth/requireAdmin";
 import { ManualOrderForm } from "@/components/admin/ManualOrderForm";
 import { getWhatsappLeadById } from "@/lib/queries/whatsappLeads";
 import { draftFromWhatsappLead } from "@/lib/orders/whatsappLeadDraft";
+import { draftFromPreviousOrder } from "@/lib/orders/reorderDraft";
 
 export const dynamic = "force-dynamic";
 
 export const metadata = { title: "إضافة طلب يدوي" };
 
 type Props = {
-  searchParams: Promise<{ fromLead?: string }>;
+  searchParams: Promise<{ fromLead?: string; reorder?: string }>;
 };
 
 export default async function NewManualOrderPage({ searchParams }: Props) {
@@ -21,7 +22,11 @@ export default async function NewManualOrderPage({ searchParams }: Props) {
   // يملك الصلاحية إحباطٌ بلا سبب.
   if (!isOwnerAdmin(admin)) redirect("/admin/orders");
 
-  const { fromLead } = await searchParams;
+  const { fromLead, reorder: reorderParam } = await searchParams;
+  // «أعد الطلبية» (من ملف الزبون): مسودّة بالأثمنة والمخزون الحاليين. لا
+  // يُحفظ شيء ولا يتغيّر مخزون قبل «تأكيد» في النموذج نفسه.
+  const reorder = !fromLead && reorderParam ? await draftFromPreviousOrder(Number(reorderParam)) : null;
+  if (reorderParam && !fromLead && !reorder) redirect("/admin/orders");
   const leadId = fromLead ? Number(fromLead) : null;
   const lead =
     leadId && Number.isInteger(leadId) && leadId > 0 ? await getWhatsappLeadById(leadId) : null;
@@ -34,13 +39,17 @@ export default async function NewManualOrderPage({ searchParams }: Props) {
     redirect(lead.convertedOrderId ? `/admin/orders/${lead.convertedOrderId}` : "/admin/orders/whatsapp");
   }
 
-  const initialDraft = lead ? await draftFromWhatsappLead(lead) : undefined;
+  const initialDraft = lead ? await draftFromWhatsappLead(lead) : reorder?.draft;
 
   return (
     <div>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-xl font-bold text-neutral-800">
-          {lead ? `تحويل طلب واتساب ${lead.reference} إلى طلب` : "إضافة طلب يدوي / طلب واتساب"}
+          {lead
+            ? `تحويل طلب واتساب ${lead.reference} إلى طلب`
+            : reorder
+              ? `إعادة الطلبية ${reorder.orderNumber}`
+              : "إضافة طلب يدوي / طلب واتساب"}
         </h1>
         <Link
           href={lead ? "/admin/orders/whatsapp" : "/admin/orders"}
@@ -56,7 +65,13 @@ export default async function NewManualOrderPage({ searchParams }: Props) {
       </p>
       {/* مفتاح هذه المحاولة: جديد مع كل فتح للصفحة (force-dynamic)، وثابت مع
           كل إعادة إرسال من نفس النموذج — راجع createManualOrder. */}
-      <ManualOrderForm initialDraft={initialDraft} leadId={lead?.id} attemptKey={randomUUID()} />
+      <ManualOrderForm
+        initialDraft={initialDraft}
+        initialWarnings={reorder?.warnings}
+        reorderOf={reorder?.orderNumber}
+        leadId={lead?.id}
+        attemptKey={randomUUID()}
+      />
     </div>
   );
 }

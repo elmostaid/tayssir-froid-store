@@ -10,6 +10,7 @@ import {
   type ExpenseInput,
 } from "@/lib/queries/adminExpenses";
 import { isExpenseCategory, type ExpenseCategory } from "@/lib/expenses/expenseCategories";
+import { setMonthClosed } from "@/lib/finance/operationalData";
 
 export type ExpenseFormState = {
   error: string | null;
@@ -98,4 +99,21 @@ export async function deleteExpenseAction(id: number): Promise<{ error: string |
 
   refresh();
   return { error: null };
+}
+
+/**
+ * «مصاريف هذا الشهر مكتملة»: بعدها فقط يُسمّى ربح الشهر صافياً في الوضع
+ * المالي. الإلغاء متاح (مصروف تأخر تسجيله).
+ */
+export async function setExpenseMonthClosedAction(
+  _prevState: ExpenseFormState,
+  formData: FormData
+): Promise<ExpenseFormState> {
+  const auth = await requireOwner();
+  if ("error" in auth) return { error: auth.error };
+  const result = await setMonthClosed(String(formData.get("month") ?? ""), formData.get("close") === "1", auth.email);
+  if (!result.ok) return { error: result.error };
+  revalidatePath("/admin/finance");
+  refresh();
+  return { error: null, savedAt: Date.now() };
 }

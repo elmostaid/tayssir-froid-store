@@ -25,6 +25,8 @@ const NAV_ITEMS: NavItem[] = [
   { href: "/admin/featured", label: "الأكثر طلباً", adminOnly: true },
   { href: "/admin/campaign-images", label: "صور الحملات", adminOnly: true },
   { href: "/admin/customers", label: "الزبائن", adminOnly: true },
+  { href: "/admin/opportunities", label: "الفرص التجارية", adminOnly: true },
+  { href: "/admin/geography", label: "المدن والمناطق", adminOnly: true },
   { href: "/admin/reports", label: "التقارير والأرباح", adminOnly: true },
   { href: "/admin/finance", label: "الوضع المالي", adminOnly: true },
   { href: "/admin/settlements", label: "تسويات التوصيل", adminOnly: true },

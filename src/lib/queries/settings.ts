@@ -17,9 +17,12 @@ import {
   CATALOG_REVALIDATE_SECONDS,
   isMissingCacheContext,
 } from "@/lib/queries/catalogCache";
+import { DEFAULT_WEB_MIN_ORDER_TRIAL, parseWebMinOrderTrial, type WebMinOrderTrial } from "@/lib/orders/minOrderTrial";
 
 export type StoreSettings = {
   minOrderAmountMad: number;
+  /** تجربة الحد الأدنى لطلبيات الموقع وحدها — مطفأة افتراضياً (lib/orders/minOrderTrial.ts). */
+  webMinOrderTrial: WebMinOrderTrial;
   deliveryFeePerCartonMad: number;
   whatsappNumber: string;
   storeCity: string;
@@ -43,6 +46,8 @@ export type StoreSettings = {
 // تكرار نفس الكائن بحقوله السبعة فكل ملف.
 export const FALLBACK_SETTINGS: StoreSettings = {
   minOrderAmountMad: 1000,
+  // تعذّر القراءة = لا حد أدنى: لا نمنع زبوناً بسبب عطل مؤقت.
+  webMinOrderTrial: { ...DEFAULT_WEB_MIN_ORDER_TRIAL },
   // قيمة داخلية لا يراها زبون: لم يعد أي نصّ أو مبلغ في واجهة المتجر
   // مشتقّاً منها بعد سياسة «التوصيل متوفّر ومصاريفه تُحدَّد عند التأكيد»
   // (انظر lib/delivery.ts). تبقى هنا لأن الإعداد نفسه باقٍ في القاعدة
@@ -159,6 +164,7 @@ export const getSettings = cache(async (): Promise<StoreSettings> => {
     minOrderAmountMad: Number(
       map.get("min_order_amount_mad") ?? FALLBACK_SETTINGS.minOrderAmountMad
     ),
+    webMinOrderTrial: parseWebMinOrderTrial(map.get("web_min_order_trial")),
     deliveryFeePerCartonMad: Number(
       map.get("delivery_fee_per_carton_mad") ??
         FALLBACK_SETTINGS.deliveryFeePerCartonMad

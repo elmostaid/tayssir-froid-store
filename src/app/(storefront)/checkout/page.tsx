@@ -1,6 +1,8 @@
 import { getSettings, FALLBACK_SETTINGS } from "@/lib/queries/settings";
 import { safeQuery } from "@/lib/safeQuery";
 import { CheckoutClient } from "@/components/CheckoutClient";
+import { activeWebMinimum } from "@/lib/orders/minOrderTrial";
+import { casablancaToday } from "@/lib/crm/facts";
 
 export const dynamic = "force-dynamic";
 
@@ -21,6 +23,7 @@ export default async function CheckoutPage() {
       whatsappNumber={settings.whatsappNumber}
       storeName={settings.storeName}
       codEnabled={settings.codEnabled}
+      minOrderMad={activeWebMinimum(settings.webMinOrderTrial, casablancaToday())}
     />
   );
 }

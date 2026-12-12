@@ -106,6 +106,9 @@ export function ExpenseForm({
         {fieldError("category") && (
           <span className="mt-1 block text-xs text-red-600">{fieldError("category")}</span>
         )}
+        <span className="mt-1 block text-[11px] leading-snug text-neutral-500">
+          لا تسجّل هنا فواتير شركات التوصيل ولا شراء السلعة: كلاهما محسوب تلقائياً، وتسجيله يكرّره.
+        </span>
       </label>
 
       <label className="text-sm">
