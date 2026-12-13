@@ -23,8 +23,19 @@ function Line({ label, cents, minus, strong, note }: { label: string; cents: num
 }
 
 /** بطاقة الشهر التشغيلية: خام ← توصيل ← رجعات ← مصاريف ← بعد المصاريف. */
+/** حالة الشهر بكلمة: نهائي / مقفل ببيانات ناقصة / مفتوح. */
+export function monthStatusLabel(m: MonthOperational): { text: string; tone: "ok" | "warn" } {
+  if (m.final) return { text: "✔ نهائي", tone: "ok" };
+  if (m.closed) return { text: "مقفل ببيانات ناقصة", tone: "warn" };
+  return { text: "مفتوح", tone: "warn" };
+}
+
 export function OperationalMonthCard({ m, isCurrent }: { m: MonthOperational; isCurrent: boolean }) {
-  const label = m.closed ? "الربح الصافي للشهر (المصاريف مكتملة)" : "الربح بعد المصاريف المسجلة — ليس صافياً نهائياً";
+  const label = m.final
+    ? "الربح الصافي النهائي للشهر"
+    : m.closed
+      ? "مقفل لكن ليس نهائياً — الربح بعد المصاريف المسجلة"
+      : "الربح بعد المصاريف المسجلة — ليس صافياً نهائياً";
   return (
     <section className="mt-4 rounded-xl border-2 border-brand-turquoise/40 bg-white p-4">
       <h2 className="text-base font-bold text-neutral-800">الصورة التشغيلية — {monthLabel(m.month)}</h2>
@@ -44,24 +55,40 @@ export function OperationalMonthCard({ m, isCurrent }: { m: MonthOperational; is
           cents={m.deliveryNetCents}
           note={`${m.deliveryKnownOrders} طلبية بتكلفة معروفة${m.deliveryUnknownOrders ? ` · ${m.deliveryUnknownOrders} بلا تكلفة مسجّلة (غير محسوبة)` : ""} · يُحسب مرة واحدة من الطلبية`}
         />
-        <Line label={`خسائر الرجعات (${m.returnedOrders})`} cents={m.returnLossCents} minus />
+        <Line
+          label={`خسائر الرجعات (${m.returnedOrders})`}
+          cents={m.returnLossCents}
+          minus
+          note={m.returnUnknownOrders ? `${m.returnUnknownOrders} رجعة بلا تكلفة مسجّلة (غير محسوبة)` : undefined}
+        />
         <Line label="المصاريف المسجلة" cents={m.expensesCents} minus />
       </dl>
-      <div className={`mt-3 rounded-xl p-3 text-center ${m.afterExpensesCents < 0 ? "bg-red-50 text-red-800" : m.closed ? "bg-green-50 text-green-900" : "border border-amber-300 bg-amber-50 text-amber-900"}`}>
+      <div className={`mt-3 rounded-xl p-3 text-center ${m.afterExpensesCents < 0 ? "bg-red-50 text-red-800" : m.final ? "bg-green-50 text-green-900" : "border border-amber-300 bg-amber-50 text-amber-900"}`}>
         <p className="text-xs">{label}</p>
         <p className="text-2xl font-bold tabular-nums">{mad(m.afterExpensesCents)}</p>
         {m.shippedOrders > 0 && (
           <p className="mt-1 text-[11px]">+ {m.shippedOrders} مرسلة غير مسوّاة ({mad(m.shippedSalesCents)} مبيعات) — غير محسوبة</p>
         )}
       </div>
-      {!m.closed && (
+      {!m.final && (
         <div className="mt-2 rounded-lg border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900">
-          <p className="font-semibold">المصاريف غير مكتملة لهذا الشهر.</p>
-          {m.missingCoreCategories.length > 0 && (
-            <p>بلا أي مصروف مسجّل في: {m.missingCoreCategories.map(expenseCategoryLabel).join("، ")}.</p>
+          <p className="font-semibold">
+            {m.closed ? "الشهر مقفل لكن الرقم ليس نهائياً بعد:" : "المصاريف غير مكتملة لهذا الشهر:"}
+          </p>
+          <ul className="mt-0.5 list-disc pe-4 ps-4">
+            {m.finalityGaps.map((g) => <li key={g}>{g}</li>)}
+          </ul>
+          {!m.closed && m.missingCoreCategories.length > 0 && (
+            <p className="mt-1">بلا أي مصروف مسجّل في: {m.missingCoreCategories.map(expenseCategoryLabel).join("، ")}.</p>
           )}
-          <p>
-            سجّلها من <Link href="/admin/expenses" className="font-semibold underline">المصاريف</Link>، ثم أقفل الشهر.
+          {m.estimatedMissingDeliveryCostCents !== null && (
+            <p className="mt-1">
+              تقدير تكلفة التوصيل الناقصة ≈ <b className="tabular-nums">− {mad(m.estimatedMissingDeliveryCostCents)}</b> (بمتوسط
+              تكاليف الشهر المعروفة) — للتنبيه فقط، غير مخصوم من الرقم أعلاه.
+            </p>
+          )}
+          <p className="mt-1">
+            سجّل المصاريف من <Link href="/admin/expenses" className="font-semibold underline">المصاريف</Link>، وتكاليف التوصيل من التسويات أو الطلبية.
             {isCurrent && " الشهر ما زال جارياً."}
           </p>
         </div>
@@ -80,7 +107,7 @@ export function OperationalMonthCard({ m, isCurrent }: { m: MonthOperational; is
           </ul>
         </details>
       )}
-      <div className="mt-3"><MonthCloseButton month={m.month} closed={m.closed} /></div>
+      <div className="mt-3"><MonthCloseButton month={m.month} closed={m.closed} missing={m.missingCoreCategories} /></div>
     </section>
   );
 }
@@ -113,7 +140,12 @@ export function OperationalMonthsTable({ months }: { months: MonthOperational[] 
                 <td className="p-1 text-left tabular-nums">{m.returnLossCents ? `− ${mad(m.returnLossCents)}` : "—"}</td>
                 <td className="p-1 text-left tabular-nums">{m.expensesCents ? `− ${mad(m.expensesCents)}` : "0"}</td>
                 <td className={`p-1 text-left font-bold tabular-nums ${m.afterExpensesCents < 0 ? "text-red-700" : ""}`}>{mad(m.afterExpensesCents)}</td>
-                <td className="p-1 text-center">{m.closed ? "✔ مكتملة" : <span className="text-amber-700">ناقصة</span>}</td>
+                <td className="p-1 text-center">
+                  {(() => {
+                    const st = monthStatusLabel(m);
+                    return <span className={st.tone === "ok" ? "text-green-800" : "text-amber-700"}>{st.text}</span>;
+                  })()}
+                </td>
               </tr>
             ))}
           </tbody>
@@ -128,6 +160,9 @@ export function GoalTracker({ p }: { p: GoalProgress }) {
   return (
     <section className="mt-4 rounded-xl border-2 border-brand-orange/50 bg-white p-4">
       <h2 className="text-base font-bold text-neutral-800">هدف {p.year}: {mad(p.goalCents)} ربحاً صافياً</h2>
+      <p className="mt-1 text-[11px] leading-relaxed text-neutral-500">
+        الربح الصافي السنوي للشركة بعد كل المصاريف، قبل توزيعه بين الشريكين — لا المبيعات ولا الربح الخام.
+      </p>
       {!p.started ? (
         <p className="mt-1 text-xs text-neutral-600">يبدأ العدّ في 1 يناير {p.year}. المطلوب: {mad(Math.ceil(p.goalCents / 12))} صافية كل شهر.</p>
       ) : (
@@ -138,9 +173,10 @@ export function GoalTracker({ p }: { p: GoalProgress }) {
           <p className="mt-2 text-sm">
             المحقق: <b className="tabular-nums">{mad(p.achievedCents)}</b> ({Math.round(share * 100)}%) · المتبقي {mad(p.remainingCents)} على {p.remainingMonths} شهر
           </p>
-          {!p.allClosed && (
+          {!p.allFinal && (
             <p className="mt-1 text-xs text-amber-800">
-              رقم «بعد المصاريف المسجلة» — ليس صافياً نهائياً حتى تُقفل مصاريف كل الشهور.
+              رقم «بعد المصاريف المسجلة» — ليس صافياً نهائياً: {p.finalMonths} من {p.months.length} شهر نهائي. الشهر يصير
+              نهائياً حين تُقفل مصاريفه ولا تبقى فيه تكلفة توصيل مجهولة ولا طلبية مفتوحة.
             </p>
           )}
         </>

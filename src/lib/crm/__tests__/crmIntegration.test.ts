@@ -224,7 +224,18 @@ describe("«أعد الطلبية»", () => {
     const [{ n: ordersBefore }] = await sql<{ n: number }[]>`select count(*)::int as n from public.orders`;
     const [{ n: movesBefore }] = await sql<{ n: number }[]>`select count(*)::int as n from public.stock_movements`;
 
+    // لا شبكة إطلاقاً أثناء المسودّة: لا CAPI، لا GA4، لا Purchase.
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    const [{ n: purchasesBefore }] = await sql<{ n: number }[]>`
+      select count(*)::int as n from public.orders where meta_purchase_sent_at is not null
+    `;
     const draft = await draftFromPreviousOrder(orderId);
+    expect(fetchSpy).not.toHaveBeenCalled();
+    fetchSpy.mockRestore();
+    const [{ n: purchasesAfter }] = await sql<{ n: number }[]>`
+      select count(*)::int as n from public.orders where meta_purchase_sent_at is not null
+    `;
+    expect(purchasesAfter).toBe(purchasesBefore);
     expect(draft).not.toBeNull();
     expect(draft!.draft.items).toHaveLength(1);
     expect(draft!.draft.items[0]).toMatchObject({ productId: productA, quantity: 2, unitPrice: 120 });
@@ -302,8 +313,20 @@ describe("المصاريف", () => {
     await expect(sql`insert into public.operating_expenses (amount_mad, category, description) values (1, 'delivery', 'x')`).rejects.toThrow();
 
     getAdminUserMock.mockResolvedValue(OWNER);
-    expect((await expenseActions.setExpenseMonthClosedAction({ error: null }, form({ month: "2026-11", close: "1" }))).error).toBeNull();
-    expect((await sql`select 1 from public.expense_month_closures where month = '2026-11-01'`).length).toBe(1);
+    // بلا أي مصروف أساسي ولا تأكيد: الإقفال مرفوض، فلا يصير الشهر «صافياً» بنسيان مصروف.
+    const refused = await expenseActions.setExpenseMonthClosedAction({ error: null }, form({ month: "2026-11", close: "1" }));
+    expect(refused.error).toBeTruthy();
+    expect((await sql`select 1 from public.expense_month_closures where month = '2026-11-01'`).length).toBe(0);
+    // تأكيد ناقص (ثلاثة من أربعة): مرفوض كذلك.
+    const partial = form({ month: "2026-11", close: "1" });
+    for (const c of ["advertising", "rent", "wages"]) partial.append("confirmEmpty", c);
+    expect((await expenseActions.setExpenseMonthClosedAction({ error: null }, partial)).error).toBeTruthy();
+    // تأكيد صريح لكل تصنيف فارغ: مقبول، والتأكيد محفوظ مع الإقفال.
+    const full = form({ month: "2026-11", close: "1" });
+    for (const c of ["advertising", "rent", "wages", "packaging"]) full.append("confirmEmpty", c);
+    expect((await expenseActions.setExpenseMonthClosedAction({ error: null }, full)).error).toBeNull();
+    const [row] = await sql<{ note: string | null }[]>`select note from public.expense_month_closures where month = '2026-11-01'`;
+    expect(row.note).toBe("empty:advertising,rent,wages,packaging");
     expect((await expenseActions.setExpenseMonthClosedAction({ error: null }, form({ month: "2026-11", close: "0" }))).error).toBeNull();
     expect((await sql`select 1 from public.expense_month_closures where month = '2026-11-01'`).length).toBe(0);
     expect((await expenseActions.setExpenseMonthClosedAction({ error: null }, form({ month: "2099-01", close: "1" }))).error).toBeTruthy();

@@ -292,6 +292,8 @@ export function ManualOrderForm({
           </p>
           <p className="mt-0.5 text-[11px] text-green-800">
             لم يُنشأ أي طلب بعد، ولم يتغيّر أي مخزون.
+            {reorderOf &&
+              " احفظ فقط بعد أن يؤكّد الزبون: الحفظ ينشئ طلبية مؤكَّدة ويحجز المخزون ويُبلّغ البيعة كأي طلب يدوي، تماماً كما اليوم."}
           </p>
           {warnings.length > 0 && (
             <ul className="mt-2 list-inside list-disc space-y-0.5 text-[11px] text-amber-800">

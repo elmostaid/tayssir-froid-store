@@ -74,3 +74,91 @@ describe("متتبع الهدف", () => {
     expect(p.allClosed).toBe(false);
   });
 });
+
+describe("نهائي أم مقفل فقط — لا ربح صافٍ مضلِّل", () => {
+  const allCore = { advertising: 100_000, rent: 100_000, wages: 100_000, packaging: 10_000 };
+  const clean = () => [o({}), o({ status: "returned", deliveryCostCents: 4_000 })];
+
+  test("مقفل + كل التكاليف معروفة + لا طلبية مفتوحة + كل التصنيفات ⇒ نهائي", () => {
+    const m = buildMonth({ month: "2026-11", orders: clean(), expensesByCategory: allCore, closed: true });
+    expect(m.finalityGaps).toEqual([]);
+    expect(m.final).toBe(true);
+  });
+
+  test("غير مقفل ⇒ ليس نهائياً ولو كانت البيانات كاملة", () => {
+    const m = buildMonth({ month: "2026-11", orders: clean(), expensesByCategory: allCore, closed: false });
+    expect(m.final).toBe(false);
+    expect(m.finalityGaps).toContain("المصاريف لم تُقفل بعد");
+  });
+
+  test("مقفل لكن طلبية مسلّمة بلا تكلفة توصيل ⇒ ليس نهائياً، والتقدير خارج المجموع", () => {
+    const orders = [...clean(), o({ deliveryCostCents: null })];
+    const m = buildMonth({ month: "2026-11", orders, expensesByCategory: allCore, closed: true });
+    expect(m.final).toBe(false);
+    expect(m.finalityGaps.join(" ")).toContain("بلا تكلفة توصيل");
+    // متوسط المعروف (4,000 و4,000) × 1 ناقصة
+    expect(m.estimatedMissingDeliveryCostCents).toBe(4_000);
+    // التقدير لا يُخصم: الرقم كما هو بدونه
+    expect(m.afterExpensesCents).toBe(m.grossProfitCents + m.deliveryNetCents - m.returnLossCents - m.expensesCents);
+  });
+
+  test("مقفل لكن رجعة بلا تكلفة ⇒ ليس نهائياً", () => {
+    const orders = [...clean(), o({ status: "returned", deliveryCostCents: null })];
+    const m = buildMonth({ month: "2026-11", orders, expensesByCategory: allCore, closed: true });
+    expect(m.returnUnknownOrders).toBe(1);
+    expect(m.final).toBe(false);
+  });
+
+  test("مقفل لكن طلبية مرسلة/مؤكدة لم تُحسم ⇒ ليس نهائياً؛ والمؤرشفة لا تُبقيه مفتوحاً", () => {
+    const open = buildMonth({
+      month: "2026-11",
+      orders: [...clean(), o({ status: "shipped" }), o({ status: "confirmed" })],
+      expensesByCategory: allCore,
+      closed: true,
+    });
+    expect(open.openOrders).toBe(2);
+    expect(open.final).toBe(false);
+    const archived = buildMonth({
+      month: "2026-11",
+      orders: [...clean(), o({ status: "new", archived: true })],
+      expensesByCategory: allCore,
+      closed: true,
+    });
+    expect(archived.final).toBe(true);
+  });
+
+  test("مقفل لكن ثمن شراء تقديري ⇒ ليس نهائياً", () => {
+    const m = buildMonth({ month: "2026-11", orders: [...clean(), o({ fullSnapshot: false })], expensesByCategory: allCore, closed: true });
+    expect(m.final).toBe(false);
+  });
+
+  test("تصنيف أساسي فارغ: نهائي فقط إن أُكِّد فراغه عند الإقفال", () => {
+    const noRent = { advertising: 100_000, wages: 100_000, packaging: 10_000 };
+    const unconfirmed = buildMonth({ month: "2026-11", orders: clean(), expensesByCategory: noRent, closed: true });
+    expect(unconfirmed.final).toBe(false);
+    const confirmed = buildMonth({
+      month: "2026-11", orders: clean(), expensesByCategory: noRent, closed: true, confirmedEmptyCategories: ["rent"],
+    });
+    expect(confirmed.final).toBe(true);
+    // التأكيد بلا إقفال لا قيمة له
+    const notClosed = buildMonth({
+      month: "2026-11", orders: clean(), expensesByCategory: noRent, closed: false, confirmedEmptyCategories: ["rent"],
+    });
+    expect(notClosed.confirmedEmptyCategories).toEqual([]);
+  });
+
+  test("الهدف «صافٍ» فقط إن كانت كل الشهور نهائية — الإقفال وحده لا يكفي", () => {
+    const closedButGap = buildMonth({
+      month: "2027-01", orders: [o({ day: "2027-01-05", deliveryCostCents: null })], expensesByCategory: allCore, closed: true,
+    });
+    const finalMonth = buildMonth({ month: "2027-02", orders: [o({ day: "2027-02-05" })], expensesByCategory: allCore, closed: true });
+    const p = goalProgress({
+      goal: { year: 2027, amountMad: 2_000_000 },
+      today: "2027-03-01",
+      monthsByKey: new Map([["2027-01", closedButGap], ["2027-02", finalMonth]]),
+    });
+    expect(p.allClosed).toBe(true);
+    expect(p.allFinal).toBe(false);
+    expect(p.finalMonths).toBe(1);
+  });
+});

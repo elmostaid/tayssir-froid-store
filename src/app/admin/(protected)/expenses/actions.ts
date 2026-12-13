@@ -111,7 +111,12 @@ export async function setExpenseMonthClosedAction(
 ): Promise<ExpenseFormState> {
   const auth = await requireOwner();
   if ("error" in auth) return { error: auth.error };
-  const result = await setMonthClosed(String(formData.get("month") ?? ""), formData.get("close") === "1", auth.email);
+  const result = await setMonthClosed(
+    String(formData.get("month") ?? ""),
+    formData.get("close") === "1",
+    auth.email,
+    formData.getAll("confirmEmpty").map(String)
+  );
   if (!result.ok) return { error: result.error };
   revalidatePath("/admin/finance");
   refresh();
