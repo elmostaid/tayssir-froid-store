@@ -13,6 +13,12 @@
 -- كل الجداول بلا سياسات RLS ومحجوبة عن anon/authenticated: الوصول من الخادم
 -- وحده بعد التحقق من صاحب الحساب، كنمط order_bulk_actions.
 
+-- حماية الطلبيات الواردة أثناء التطبيق: إنشاء customer_contacts (مفتاح أجنبي إلى
+-- orders) وتعديل قيد operating_expenses يأخذان قفلاً قصيراً. إن لم يُتَح القفل خلال
+-- 5 ثوانٍ يفشل التطبيق كله دون أي أثر (بدل أن تنتظر طلبيات الزبائن خلفه)،
+-- ويُعاد لاحقاً. إعداد جلسة فقط — لا يغيّر أي بنية.
+set lock_timeout = '5s';
+
 -- 1) ملف الزبون التجاري ------------------------------------------------------
 create table if not exists public.customer_profiles (
   phone_key text primary key check (phone_key ~ '^0[5-7][0-9]{8}$'),
@@ -120,3 +126,5 @@ insert into public.settings (key, value) values
   ('annual_net_profit_goal', '{"year": 2027, "amountMad": 2000000}'::jsonb),
   ('crm_rules', '{}'::jsonb)
 on conflict (key) do nothing;
+
+reset lock_timeout;
