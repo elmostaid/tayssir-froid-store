@@ -2,8 +2,9 @@
 
 import { useEffect, useRef, useState } from "react";
 import { formatMad } from "@/lib/format";
-import { searchProductsAction } from "@/app/admin/(protected)/orders/actions";
+import { checkOrderLinesAction, searchProductsAction } from "@/app/admin/(protected)/orders/actions";
 import type { ProductSearchResult } from "@/lib/queries/adminProductSearch";
+import { LINE_ISSUE_LABELS, type LineIssue } from "@/lib/orders/lineIssueTypes";
 
 /**
  * محرّر سطور الطلب — مشترك بين إنشاء طلب يدوي وتعديل طلب قائم، لأن العمل
@@ -31,6 +32,23 @@ export type EditableLine = {
 };
 
 const SEARCH_DEBOUNCE_MS = 300;
+/** إعادة التحقق بعد آخر تعديل في السطور (كمية، حذف، استبدال، إضافة). */
+const CHECK_DEBOUNCE_MS = 500;
+
+const BLOCKED_LABELS: Record<NonNullable<ProductSearchResult["blockedReason"]>, string> = {
+  archived: "مؤرشف — لن يقبله الحفظ",
+  category_inactive: "تصنيفه معطَّل — لن يقبله الحفظ",
+};
+
+/** يمرّر الشاشة إلى بطاقة المنتج ويضع المؤشّر في خانة كميته. */
+export function scrollToOrderLine(productId: number) {
+  const card = document.getElementById(`order-line-${productId}`);
+  if (!card) return;
+  card.scrollIntoView({ behavior: "smooth", block: "center" });
+  window.setTimeout(() => card.querySelector<HTMLInputElement>("input[type=number]")?.focus({ preventScroll: true }), 350);
+}
+
+const linesKeyOf = (lines: EditableLine[]) => lines.map((l) => `${l.productId}x${l.quantity}`).join(",");
 const SEARCH_OFFLINE_MESSAGE =
   "تعذّر الاتصال بالخادم أثناء البحث (الإنترنت أو الخادم). المنتجات والمعلومات اللي دخلتي باقية — عاود المحاولة.";
 
@@ -50,6 +68,10 @@ export function OrderLinesEditor({
   // مختلفة هنا تمنع أن يبدو الحقلان نفس الشيء مرتين على الشاشة نفسها.
   deliveryFeeLabel = "مصاريف التوصيل",
   onChange,
+  checkMode,
+  saveIssues,
+  onIssuesChange,
+  overStockBlocksSave = false,
 }: {
   initialLines: EditableLine[];
   initialDeliveryFee: number;
@@ -57,6 +79,18 @@ export function OrderLinesEditor({
   deliveryFeeLabel?: string;
   /** يُبلَّغ به الأب عند كل تغيير (لحفظ مسودّة الطلب اليدوي). اختياري. */
   onChange?: (lines: EditableLine[], deliveryFee: number) => void;
+  /**
+   * إعادة تحقق تلقائية من الخادم بعد كل تعديل: «create» يفحص المخزون أيضاً
+   * (الطلب الجديد يُرفض إن نقص)، و«edit» حالة المنتج وحدها (التعديل يحفظ
+   * السطر الناقص بحالة «غير متوفر»). بدونه لا فحص حيّ.
+   */
+  checkMode?: "create" | "edit";
+  /** تشخيص آخر محاولة حفظ فاشلة — يُعرض فوراً حتى يصل الفحص الحيّ التالي. */
+  saveIssues?: LineIssue[];
+  /** عدد المشاكل الحالية بعد كل فحص (لإخفاء رسالة الحفظ القديمة بعد الحل). */
+  onIssuesChange?: (count: number) => void;
+  /** الطلب الجديد يرفض الحفظ إن تجاوزت الكمية المتاح؛ التعديل يحفظه «غير متوفر». */
+  overStockBlocksSave?: boolean;
 }) {
   const [lines, setLines] = useState<EditableLine[]>(initialLines);
   const [deliveryFee, setDeliveryFee] = useState(initialDeliveryFee);
@@ -67,6 +101,65 @@ export function OrderLinesEditor({
   // مُتحكَّم فيه: React 19 يُعيد ضبط الحقول غير المتحكَّم فيها بعد كل إرسال
   // نموذج، فكان الإقرار يُمحى بعد حفظ فاشل ويُرفض الحفظ التالي بلا سبب ظاهر.
   const [acknowledgedBelowCost, setAcknowledgedBelowCost] = useState(false);
+
+  // ## المشاكل التي تمنع الحفظ — كلها، بالاسم والسبب
+  //
+  // مصدر واحد: تشخيص الخادم (diagnoseOrderLines)، نفس ما يفحصه الحفظ. يصل
+  // إمّا من محاولة حفظ فاشلة (saveIssues) أو من الفحص الحيّ بعد كل تعديل.
+  // `key` يربط النتيجة بالسطور التي فُحصت: تعديلٌ بعدها يعني «قيد إعادة التحقق».
+  const linesKey = linesKeyOf(lines);
+  const [live, setLive] = useState<{ key: string; issues: LineIssue[] } | null>(
+    saveIssues && saveIssues.length > 0 ? { key: linesKeyOf(initialLines), issues: saveIssues } : null
+  );
+  const [prevSaveIssues, setPrevSaveIssues] = useState(saveIssues);
+  if (saveIssues !== prevSaveIssues) {
+    // محاولة حفظ جديدة: تشخيصها هو الأحدث (نمط «اشتقاق الحالة من الخصائص»).
+    setPrevSaveIssues(saveIssues);
+    setLive({ key: linesKey, issues: saveIssues ?? [] });
+  }
+  const [resolvedNotice, setResolvedNotice] = useState(false);
+  const [replacing, setReplacing] = useState<number | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const checkSeq = useRef(0);
+  const hadIssues = useRef(false);
+
+  useEffect(() => {
+    if (!checkMode) return;
+    const seq = ++checkSeq.current;
+    const items = lines.map((l) => ({ productId: l.productId, quantity: l.quantity, reservedQuantity: l.reservedQuantity }));
+    const key = linesKeyOf(lines);
+    const timer = window.setTimeout(async () => {
+      if (items.length === 0) {
+        if (seq === checkSeq.current) setLive({ key, issues: [] });
+        return;
+      }
+      try {
+        const response = await checkOrderLinesAction(items, checkMode);
+        if (seq !== checkSeq.current || !response.ok) return;
+        setLive({ key, issues: response.issues });
+      } catch {
+        // الفحص الحيّ مساعدة لا شرط: انقطاعٌ هنا لا يمسّ السطور، والحفظ يفحص من جديد.
+      }
+    }, CHECK_DEBOUNCE_MS);
+    return () => window.clearTimeout(timer);
+    // linesKey يكفي: الثمن لا يغيّر التشخيص.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [linesKey, checkMode]);
+
+  const present = new Set(lines.map((l) => l.productId));
+  const issues = (live?.issues ?? []).filter((issue) => present.has(issue.productId));
+  const rechecking = Boolean(checkMode) && live !== null && live.key !== linesKey;
+  const issueByProduct = new Map(issues.map((issue) => [issue.productId, issue]));
+
+  useEffect(() => {
+    onIssuesChange?.(issues.length);
+    if (issues.length > 0) {
+      hadIssues.current = true;
+    } else if (hadIssues.current && !rechecking && live) {
+      hadIssues.current = false;
+      setResolvedNotice(true);
+    }
+  }, [issues.length, rechecking, live, onIssuesChange]);
 
   useEffect(() => {
     onChange?.(lines, deliveryFee);
@@ -127,6 +220,39 @@ export function OrderLinesEditor({
   }
 
   function addProduct(product: ProductSearchResult) {
+    if (replacing !== null) {
+      const target = replacing;
+      setLines((current) => {
+        const old = current.find((line) => line.productId === target);
+        const quantity = old?.quantity ?? Math.max(1, product.minOrderQty);
+        const others = current.filter((line) => line.productId !== target);
+        const existing = others.find((line) => line.productId === product.id);
+        if (existing) {
+          return others.map((line) =>
+            line.productId === product.id ? { ...line, quantity: line.quantity + quantity } : line
+          );
+        }
+        const replacement: EditableLine = {
+          productId: product.id,
+          sku: product.sku,
+          name: product.name,
+          quantity,
+          unitPrice: product.salePriceMad,
+          purchasePrice: product.purchasePriceMad,
+          stockQuantity: product.stockQuantity,
+          reservedQuantity: 0,
+        };
+        // البديل يأخذ مكان القديم في الترتيب نفسه.
+        const index = current.findIndex((line) => line.productId === target);
+        const next = [...others];
+        next.splice(Math.max(0, Math.min(index, next.length)), 0, replacement);
+        return next;
+      });
+      setReplacing(null);
+      setTerm("");
+      setResults([]);
+      return;
+    }
     setLines((current) => {
       const existing = current.find((line) => line.productId === product.id);
       if (existing) {
@@ -157,8 +283,17 @@ export function OrderLinesEditor({
       current.map((line) => (line.productId === productId ? { ...line, ...changes } : line))
     );
 
-  const remove = (productId: number) =>
+  const remove = (productId: number) => {
+    if (replacing === productId) setReplacing(null);
     setLines((current) => current.filter((line) => line.productId !== productId));
+  };
+
+  function startReplace(productId: number) {
+    setReplacing(productId);
+    setResolvedNotice(false);
+    searchInputRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    window.setTimeout(() => searchInputRef.current?.focus({ preventScroll: true }), 300);
+  }
 
   const itemsSubtotal = lines.reduce((sum, line) => sum + line.unitPrice * line.quantity, 0);
   const knownCost = lines.reduce(
@@ -185,7 +320,22 @@ export function OrderLinesEditor({
         <label className="mb-1 block text-xs font-semibold text-neutral-700">
           ابحث عن منتج بالاسم أو الـSKU
         </label>
+        {replacing !== null && (
+          <p className="mb-2 flex flex-wrap items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 p-2 text-xs font-semibold text-amber-900">
+            <span>
+              اختر المنتج البديل لـ«{lines.find((l) => l.productId === replacing)?.name ?? ""}» — تبقى نفس الكمية.
+            </span>
+            <button
+              type="button"
+              onClick={() => setReplacing(null)}
+              className="rounded-full border border-amber-400 px-2 py-0.5"
+            >
+              إلغاء الاستبدال
+            </button>
+          </p>
+        )}
         <input
+          ref={searchInputRef}
           type="search"
           value={term}
           disabled={disabled}
@@ -237,6 +387,16 @@ export function OrderLinesEditor({
                       المخزون {product.stockQuantity}
                       {product.isOutOfStock ? " · موقوف على الموقع" : ""}
                     </span>
+                    {product.blockedReason && (
+                      <span className="block text-[11px] font-semibold text-red-600">
+                        {BLOCKED_LABELS[product.blockedReason]}
+                      </span>
+                    )}
+                    {!product.blockedReason && product.isDraft && (
+                      <span className="block text-[11px] font-semibold text-amber-700">
+                        غير منشور على الموقع — يُباع يدوياً فقط، بشرط المخزون
+                      </span>
+                    )}
                   </span>
                 </button>
               </li>
@@ -244,6 +404,48 @@ export function OrderLinesEditor({
           </ul>
         )}
       </div>
+
+      {/* المشاكل التي تمنع الحفظ — كلها دفعة واحدة */}
+      {issues.length > 0 && (
+        <div role="alert" className="rounded-lg border-2 border-red-500 bg-red-50 p-3">
+          <p className="text-sm font-bold text-red-700">
+            {issues.length === 1 ? "منتج واحد يمنع حفظ الطلب" : `${issues.length} منتجات تمنع حفظ الطلب`}
+            {rechecking && <span className="ms-2 text-[11px] font-normal">· جارٍ إعادة التحقق…</span>}
+          </p>
+          <ul className="mt-1 space-y-1 text-xs text-red-800">
+            {issues.map((issue) => (
+              <li key={`${issue.productId}:${issue.reason}`} className="flex flex-wrap items-center gap-x-2">
+                <span className="font-semibold">{issue.name ?? `منتج #${issue.productId}`}</span>
+                {issue.sku && <span dir="ltr" className="text-[11px]">{issue.sku}</span>}
+                <span>— {LINE_ISSUE_LABELS[issue.reason]}</span>
+                <button
+                  type="button"
+                  onClick={() => scrollToOrderLine(issue.productId)}
+                  className="rounded-full border border-red-300 bg-white px-2 py-0.5 text-[11px] font-semibold"
+                >
+                  انتقل إليه
+                </button>
+              </li>
+            ))}
+          </ul>
+          <button
+            type="button"
+            onClick={() => scrollToOrderLine(issues[0].productId)}
+            className="mt-2 min-h-10 rounded-full bg-red-600 px-4 text-xs font-semibold text-white"
+          >
+            الانتقال إلى المنتج الذي فيه المشكلة
+          </button>
+          <p className="mt-1 text-[11px] text-red-700">
+            عدّل الكمية أو استبدل المنتج أو احذفه من بطاقته — يُعاد التحقق تلقائياً. باقي المنتجات
+            والأثمنة وبيانات الزبون محفوظة كما هي.
+          </p>
+        </div>
+      )}
+      {issues.length === 0 && resolvedNotice && (
+        <p role="status" className="rounded-lg border border-green-300 bg-green-50 p-2 text-xs font-semibold text-green-800">
+          ✓ تم حلّ كل المشاكل في المنتجات — يمكنك الحفظ الآن.
+        </p>
+      )}
 
       {/* السطور */}
       {lines.length === 0 ? (
@@ -257,14 +459,30 @@ export function OrderLinesEditor({
             // لأن تخفيض الكمية يُرجع الفرق قبل أن يُحجز الجديد.
             const available = line.stockQuantity + line.reservedQuantity;
             const overStock = line.quantity > available;
+            const issue = issueByProduct.get(line.productId);
             return (
-              <li key={line.productId} className="rounded-lg border border-neutral-200 bg-white p-3">
+              <li
+                key={line.productId}
+                id={`order-line-${line.productId}`}
+                data-issue={issue?.reason}
+                className={`scroll-mt-24 rounded-lg p-3 ${
+                  issue ? "border-2 border-red-500 bg-red-50" : "border border-neutral-200 bg-white"
+                }`}
+              >
                 <input type="hidden" name="productId" value={line.productId} />
                 <input type="hidden" name="quantity" value={line.quantity} />
                 <input type="hidden" name="unitPrice" value={line.unitPrice} />
 
                 <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
+                  {issue?.imageUrl && (
+                    // eslint-disable-next-line @next/next/no-img-element -- صورة مصغّرة من مخزن المنتجات، بلا تحسين
+                    <img
+                      src={issue.imageUrl}
+                      alt=""
+                      className="h-12 w-12 shrink-0 rounded-md border border-red-200 bg-white object-cover"
+                    />
+                  )}
+                  <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-semibold text-neutral-800">{line.name}</p>
                     <p className="text-[11px] text-neutral-500" dir="ltr">
                       {line.sku}
@@ -327,10 +545,55 @@ export function OrderLinesEditor({
                   </div>
                 </div>
 
-                {overStock && (
+                {issue && (
+                  <div className="mt-2 rounded-md border border-red-300 bg-white p-2 text-[11px] text-red-800">
+                    <p className="font-bold text-red-700">⛔ {LINE_ISSUE_LABELS[issue.reason]}</p>
+                    <p className="mt-0.5 leading-relaxed">{issue.message}</p>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {issue.reason === "insufficient_stock" && (issue.available ?? 0) > 0 && (
+                        <button
+                          type="button"
+                          disabled={disabled}
+                          onClick={() => patch(line.productId, { quantity: issue.available ?? line.quantity })}
+                          className="min-h-9 rounded-full border border-red-400 px-3 font-semibold disabled:opacity-40"
+                        >
+                          اجعل الكمية {issue.available} (المتوفر)
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={disabled}
+                        onClick={() => startReplace(line.productId)}
+                        className="min-h-9 rounded-full border border-red-400 px-3 font-semibold disabled:opacity-40"
+                      >
+                        استبدال المنتج
+                      </button>
+                      <button
+                        type="button"
+                        disabled={disabled}
+                        onClick={() => remove(line.productId)}
+                        className="min-h-9 rounded-full bg-red-600 px-3 font-semibold text-white disabled:opacity-40"
+                      >
+                        إزالة من الطلب
+                      </button>
+                      {issue.reason !== "deleted" && issue.reason !== "insufficient_stock" && (
+                        <a
+                          href={`/admin/products/${line.productId}`}
+                          target="_blank"
+                          rel="noopener"
+                          className="flex min-h-9 items-center rounded-full border border-neutral-300 bg-white px-3 font-semibold text-neutral-700"
+                        >
+                          فتح صفحة المنتج ↗
+                        </a>
+                      )}
+                    </div>
+                  </div>
+                )}
+                {overStock && !issue && (
                   <p className="mt-1 text-[11px] font-semibold text-red-600">
-                    الكمية تتجاوز المتاح — سيُحفظ السطر بحالة «غير متوفر» بلا حجز مخزون،
-                    وينتقل الطلب إلى «يحتاج مراجعة». باقي السطور تُحفظ عادياً.
+                    {overStockBlocksSave
+                      ? "الكمية تتجاوز المتاح — لن يُحفظ الطلب حتى تخفّض الكمية أو تصحّح المخزون."
+                      : "الكمية تتجاوز المتاح — سيُحفظ السطر بحالة «غير متوفر» بلا حجز مخزون، وينتقل الطلب إلى «يحتاج مراجعة». باقي السطور تُحفظ عادياً."}
                   </p>
                 )}
                 {line.purchasePrice !== null && line.unitPrice < line.purchasePrice && (

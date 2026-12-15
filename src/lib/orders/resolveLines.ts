@@ -46,6 +46,13 @@ export type ResolveLinesOptions = {
    * من 154 منتجاً بسبب منتج واحد نفد.
    */
   rejectLinesInsteadOfFailing?: boolean;
+  /**
+   * المنتج «المسودة» (غير المنشور) مخفي عن الموقع، لكنه سلعة حقيقية في
+   * المحل: البيع اليدوي من لوحة الإدارة يقبله، بشرط المخزون (الحجز الذرّي
+   * نفسه). المؤرشف والمنتج في تصنيف معطَّل يبقيان مرفوضين. الموقع وواتساب
+   * يقرآن العرض العام كما كانا، فلا يظهر للزبائن أبداً.
+   */
+  includeUnpublished?: boolean;
 };
 
 export const WEBSITE_LINE_RULES: ResolveLinesOptions = {
@@ -59,6 +66,7 @@ export const MANUAL_LINE_RULES: ResolveLinesOptions = {
   allowPriceOverride: true,
   enforceQuantityRules: false,
   enforceAvailability: false,
+  includeUnpublished: true,
 };
 
 /**
@@ -74,6 +82,12 @@ export const WHATSAPP_LEAD_LINE_RULES: ResolveLinesOptions = {
   enforceAvailability: false,
   rejectLinesInsteadOfFailing: true,
 };
+
+/** ما يحتاجه التحويل من المنتج؛ الحالة قد تكون «مسودة» في البيع اليدوي. */
+type ResolvedProduct = Pick<
+  CatalogProduct,
+  "id" | "sku" | "name_ar" | "sale_price" | "min_order_qty" | "qty_increment" | "stock_quantity"
+> & { status: CatalogProduct["status"] | "draft" };
 
 export type ResolvedLines = {
   lines: OrderLine[];
@@ -91,15 +105,40 @@ export async function resolveOrderLines(
     ...new Set(items.map((item) => item.variantId).filter((id): id is number => id !== null)),
   ];
 
-  const products = await sql<CatalogProduct[]>`
-    select * from public.catalog_products where id = any(${productIds})
-  `;
+  // نفس الحقول ونفس الحساب في المسارين؛ الفرق الوحيد: البيع اليدوي يضمّ
+  // «المسودة» أيضاً (انظر includeUnpublished). المؤرشف والتصنيف المعطَّل لا.
+  const products = options.includeUnpublished
+    ? await sql<ResolvedProduct[]>`
+        select p.id, p.sku, p.name_ar, p.sale_price, p.min_order_qty, p.qty_increment,
+               p.stock_quantity, p.status
+        from public.products p
+        join public.categories c on c.id = p.category_id
+        where p.id = any(${productIds})
+          and p.status in ('published', 'out_of_stock', 'draft')
+          and c.is_active = true
+      `
+    : await sql<ResolvedProduct[]>`
+        select * from public.catalog_products where id = any(${productIds})
+      `;
   const variants =
-    variantIds.length > 0
-      ? await sql<CatalogProductVariant[]>`
-          select * from public.catalog_product_variants where id = any(${variantIds})
-        `
-      : [];
+    variantIds.length === 0
+      ? []
+      : options.includeUnpublished
+        ? await sql<CatalogProductVariant[]>`
+            select v.id, v.product_id, v.variant_name,
+                   coalesce(v.sale_price_override, p.sale_price) as sale_price,
+                   v.stock_quantity,
+                   coalesce(v.min_order_qty_override, p.min_order_qty) as min_order_qty,
+                   coalesce(v.qty_increment_override, p.qty_increment) as qty_increment,
+                   v.sort_order
+            from public.product_variants v
+            join public.products p on p.id = v.product_id
+            where v.id = any(${variantIds}) and v.is_active = true
+              and p.status in ('published', 'out_of_stock', 'draft')
+          `
+        : await sql<CatalogProductVariant[]>`
+            select * from public.catalog_product_variants where id = any(${variantIds})
+          `;
 
   const purchasePriceRows = await sql<{ id: number; purchase_price: string | null }[]>`
     select id, purchase_price from public.products where id = any(${productIds})
@@ -124,7 +163,7 @@ export async function resolveOrderLines(
 
   /** سطر مرفوض لكنّ بياناته معروفة — يُحفظ في الطلب أو يُرفع كخطأ حسب الوضع. */
   const reject = (
-    product: CatalogProduct,
+    product: ResolvedProduct,
     variantName: string | null,
     price: number,
     quantity: number,

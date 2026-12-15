@@ -6,6 +6,7 @@ import {
   writeNewOrderLines,
 } from "@/lib/orders/orderLines";
 import { MANUAL_LINE_RULES, resolveOrderLines, type LineRequest } from "@/lib/orders/resolveLines";
+import { diagnoseOrderLines, issueErrors } from "@/lib/orders/lineIssues";
 import { isManualOrderSource, ORDER_SOURCE_LABELS, type OrderSource } from "@/lib/orders/orderSource";
 import { MAX_DELIVERY_COST_MAD } from "@/lib/orders/deliveryCost";
 import { belowCostMessage, findBelowCostLines } from "@/lib/orders/belowCost";
@@ -176,6 +177,12 @@ export async function createManualOrder(input: ManualOrderInput): Promise<Manual
   const structuralErrors = validateCustomer(input);
   if (structuralErrors.length > 0) return { ok: false, errors: structuralErrors };
 
+  // تشخيص كل السطور دفعة واحدة قبل أي كتابة: أيّ منتج يمنع الحفظ، ولماذا
+  // بالضبط (غير منشور، تصنيف معطَّل، محذوف، مخزون غير كافٍ…). لا يغيّر أي
+  // قاعدة — resolveOrderLines والحجز الذرّي يبقيان الحارسين الفعليين.
+  const issues = await diagnoseOrderLines(input.items, { checkStock: true });
+  if (issues.length > 0) return { ok: false, errors: issueErrors(issues) };
+
   const { lines, errors } = await resolveOrderLines(input.items, MANUAL_LINE_RULES);
   if (errors.length > 0) return { ok: false, errors };
   if (lines.length === 0) {
@@ -307,6 +314,10 @@ export async function createManualOrder(input: ManualOrderInput): Promise<Manual
     };
   } catch (error) {
     if (error instanceof StockConflictError) {
+      // سباق نادر: المخزون نقص بين التشخيص والحجز (طلب آخر سبقه). نعيد
+      // التشخيص فيُعرض كل سطر ناقص الآن، لا الأوّل وحده.
+      const raced = await diagnoseOrderLines(input.items, { checkStock: true }).catch(() => []);
+      if (raced.length > 0) return { ok: false, errors: issueErrors(raced) };
       return {
         ok: false,
         errors: [

@@ -1,13 +1,14 @@
 "use client";
 
-import { useActionState, useCallback, useEffect, useRef, useState } from "react";
+import { useActionState, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { unstable_rethrow } from "next/navigation";
 import {
   createManualOrderAction,
   convertWhatsappLeadAction,
   type OrderEditState,
 } from "@/app/admin/(protected)/orders/actions";
-import { OrderLinesEditor } from "@/components/admin/OrderLinesEditor";
+import { OrderLinesEditor, scrollToOrderLine } from "@/components/admin/OrderLinesEditor";
+import type { LineIssue } from "@/lib/orders/lineIssueTypes";
 import { MANUAL_ORDER_SOURCES, ORDER_SOURCE_LABELS } from "@/lib/orders/orderSource";
 import { ImportOrderPanel } from "@/components/admin/ImportOrderPanel";
 import type { EditableLine } from "@/components/admin/OrderLinesEditor";
@@ -147,6 +148,14 @@ export function ManualOrderForm({
     },
     initialState
   );
+  // تشخيص آخر محاولة حفظ: كل منتج يمنع الحفظ مع سببه (lineIssues.ts).
+  const saveIssues = useMemo<LineIssue[] | undefined>(() => {
+    const found = (state.fieldErrors ?? []).flatMap((e) => (e.issue ? [e.issue] : []));
+    return found.length > 0 ? found : undefined;
+  }, [state]);
+  // عدد المشاكل الحالي بعد الفحص الحيّ: صفر يعني أن رسالة الحفظ القديمة لم تعد صحيحة.
+  const [liveIssueCount, setLiveIssueCount] = useState<number | null>(null);
+  const onIssuesChange = useCallback((count: number) => setLiveIssueCount(count), []);
   const [draft, setDraft] = useState<ImportedOrderDraft | null>(initialDraft ?? null);
   const [warnings, setWarnings] = useState<ImportIssue[]>([]);
 
@@ -418,6 +427,10 @@ export function ManualOrderForm({
             initialDeliveryFee={editorSeed.deliveryFee}
             disabled={pending}
             onChange={onLinesChange}
+            checkMode="create"
+            saveIssues={saveIssues}
+            onIssuesChange={onIssuesChange}
+            overStockBlocksSave
           />
         </div>
 
@@ -451,10 +464,19 @@ export function ManualOrderForm({
         </div>
       </section>
 
-      {state.error && (
-        <p className="rounded-lg border border-red-300 bg-red-50 p-3 text-sm font-semibold text-red-700">
-          {state.error}
-        </p>
+      {state.error && !(saveIssues && liveIssueCount === 0) && (
+        <div className="rounded-lg border border-red-300 bg-red-50 p-3 text-sm font-semibold text-red-700">
+          <p>{state.error}</p>
+          {saveIssues && (
+            <button
+              type="button"
+              onClick={() => scrollToOrderLine(saveIssues[0].productId)}
+              className="mt-2 min-h-10 rounded-full bg-red-600 px-4 text-xs font-semibold text-white"
+            >
+              الانتقال إلى المنتج الذي فيه المشكلة
+            </button>
+          )}
+        </div>
       )}
 
       <div className="flex flex-wrap items-center gap-3">

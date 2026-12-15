@@ -195,10 +195,15 @@ export async function buildOrderDraft(input: unknown): Promise<ImportResult> {
           sale_price: string;
           purchase_price: string | null;
           stock_quantity: number;
+          status: string;
+          category_active: boolean | null;
         }[]
       >`
-        select id, sku, name_ar, sale_price, purchase_price, stock_quantity
-        from public.products where lower(sku) = any(${skus})
+        select p.id, p.sku, p.name_ar, p.sale_price, p.purchase_price, p.stock_quantity,
+               p.status, c.is_active as category_active
+        from public.products p
+        left join public.categories c on c.id = p.category_id
+        where lower(p.sku) = any(${skus})
       `
     : [];
 
@@ -251,6 +256,24 @@ export async function buildOrderDraft(input: unknown): Promise<ImportResult> {
     }
     if (product.purchase_price === null) {
       warnings.push({ field: where, message: `"${product.name_ar}": لا ثمن شراء مسجَّل، فربح هذا السطر غير معروف.` });
+    }
+    // نفس شروط الحفظ حرفياً (resolveLines + lineIssues.ts): المؤرشف والتصنيف
+    // المعطَّل مرفوضان، و«المسودة» مقبولة يدوياً بشرط المخزون (فُحص أعلاه).
+    if (product.status === "archived") {
+      warnings.push({
+        field: where,
+        message: `"${product.name_ar}" (${product.sku}) مؤرشف — لن يُقبل عند الحفظ. استبدله أو احذفه.`,
+      });
+    } else if (product.status === "draft" && product.category_active === true) {
+      warnings.push({
+        field: where,
+        message: `"${product.name_ar}" (${product.sku}) غير منشور على الموقع — مقبول في الطلب اليدوي بشرط المخزون، ويبقى مخفياً عن الزبائن.`,
+      });
+    } else if (product.category_active !== true) {
+      warnings.push({
+        field: where,
+        message: `"${product.name_ar}" (${product.sku}) في تصنيف معطَّل — لن يُقبل عند الحفظ حتى يُفعَّل التصنيف، أو استبدله أو احذفه.`,
+      });
     }
 
     items.push({

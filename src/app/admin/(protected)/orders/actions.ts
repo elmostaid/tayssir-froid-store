@@ -33,6 +33,9 @@ import { updateOrderBonNote } from "@/lib/orders/updateOrderBonNote";
 import { isManualOrderSource } from "@/lib/orders/orderSource";
 import type { LineRequest } from "@/lib/orders/resolveLines";
 import type { CreateOrderFieldError } from "@/lib/orders/types";
+import { diagnoseOrderLines } from "@/lib/orders/lineIssues";
+import type { LineIssue } from "@/lib/orders/lineIssueTypes";
+import { resolveProductImageUrls } from "@/lib/storage/resolveProductImageUrl";
 import {
   searchProductsForOrder,
   type ProductSearchResult,
@@ -468,7 +471,7 @@ export async function createManualOrderAction(
   }
 
   if (!result.ok) {
-    return { error: result.errors[0]?.message ?? "تعذّر حفظ الطلب.", fieldErrors: result.errors };
+    return { error: result.errors[0]?.message ?? "تعذّر حفظ الطلب.", fieldErrors: await withIssueImages(result.errors) };
   }
 
   // المخزون تغيّر فعلاً، فصفحات الكتالوج العامة يجب أن تعكسه.
@@ -524,7 +527,7 @@ export async function convertWhatsappLeadAction(
   }
 
   if (!result.ok) {
-    return { error: result.errors[0]?.message ?? "تعذّر تحويل الطلب.", fieldErrors: result.errors };
+    return { error: result.errors[0]?.message ?? "تعذّر تحويل الطلب.", fieldErrors: await withIssueImages(result.errors) };
   }
 
   revalidateCatalog();
@@ -555,7 +558,7 @@ export async function updateOrderLinesAction(
   });
 
   if (!result.ok) {
-    return { error: result.errors[0]?.message ?? "تعذّر حفظ التعديل.", fieldErrors: result.errors };
+    return { error: result.errors[0]?.message ?? "تعذّر حفظ التعديل.", fieldErrors: await withIssueImages(result.errors) };
   }
 
   revalidateCatalog();
@@ -569,6 +572,52 @@ export async function updateOrderLinesAction(
  * بحث المنتجات لنموذج الطلب اليدوي. خلف نفس بوابة Owner/Admin لأن نتيجته
  * تحمل ثمن الشراء السرّي.
  */
+/** يحلّ رابط صورة كل منتج مشخَّص، فتُعرض بطاقته كما هي في البون. */
+async function withIssueImages(errors: CreateOrderFieldError[]): Promise<CreateOrderFieldError[]> {
+  const paths = errors.flatMap((e) => (e.issue?.imagePath ? [e.issue.imagePath] : []));
+  if (paths.length === 0) return errors;
+  const urls = await resolveProductImageUrls(paths).catch(() => ({} as Record<string, string>));
+  return errors.map((e) =>
+    e.issue ? { ...e, issue: { ...e.issue, imageUrl: e.issue.imagePath ? urls[e.issue.imagePath] ?? null : null } } : e
+  );
+}
+
+/**
+ * إعادة التحقق من سطور الطلب دون حفظ — قراءة فقط، لا طلب ولا مخزون.
+ *
+ * يستدعيها محرّر السطور تلقائياً بعد كل تعديل، فتظهر المشكلة (منتج غير
+ * منشور، تصنيف معطَّل، مخزون ناقص…) قبل الضغط على الحفظ، وتختفي فور حلّها.
+ * نفس تشخيص الحفظ حرفياً (diagnoseOrderLines)، فلا يقول الفحص «سليم» ثم
+ * يرفض الحفظ.
+ */
+export async function checkOrderLinesAction(
+  items: { productId: number; quantity: number; reservedQuantity?: number }[],
+  mode: "create" | "edit"
+): Promise<{ ok: true; issues: LineIssue[] } | { ok: false; error: string }> {
+  const auth = await requireOwner();
+  if ("error" in auth) return { ok: false, error: auth.error };
+  if (!Array.isArray(items) || items.length > 200) return { ok: false, error: "سطور غير صالحة." };
+  const valid = items.filter((i) => Number.isInteger(i?.productId) && i.productId > 0);
+  const lines: LineRequest[] = valid.map((i) => ({ productId: i.productId, variantId: null, quantity: Number(i.quantity) }));
+  // في التعديل: ما يحجزه الطلب أصلاً يُحسب ضمن المتاح (للمنتج «المسودة»).
+  // هذا الفحص استشاري؛ الحفظ يعيد حساب المحجوز من القاعدة نفسها.
+  const reservedByKey = new Map<string, number>();
+  if (mode === "edit") {
+    for (const i of valid) {
+      const reserved = Math.max(0, Math.floor(Number(i.reservedQuantity) || 0));
+      if (reserved > 0) reservedByKey.set(`${i.productId}:base`, (reservedByKey.get(`${i.productId}:base`) ?? 0) + reserved);
+    }
+  }
+  try {
+    const issues = await diagnoseOrderLines(lines, { checkStock: mode === "create", reservedByKey });
+    const withImages = await withIssueImages(issues.map((issue) => ({ field: "", message: "", issue })));
+    return { ok: true, issues: withImages.flatMap((e) => (e.issue ? [e.issue] : [])) };
+  } catch (error) {
+    console.error("checkOrderLinesAction: تعذّر التحقق", error);
+    return { ok: false, error: "تعذّر التحقق الآن (اتصال قاعدة البيانات)." };
+  }
+}
+
 export async function searchProductsAction(
   term: string
 ): Promise<{ ok: true; results: ProductSearchResult[] } | { ok: false; error: string }> {

@@ -23,6 +23,16 @@ export type ProductSearchResult = {
   isOutOfStock: boolean;
   /** null يعني: لا ثمن شراء مسجَّل — الربح غير معروف، ولا يُخمَّن. */
   purchasePriceMad: number | null;
+  /**
+   * لماذا لا يقبله حفظ الطلب اليدوي، إن وُجد سبب: مؤرشف، أو في تصنيف معطَّل.
+   * نفس شروط الحفظ والتشخيص حرفياً (resolveLines + lineIssues.ts).
+   */
+  blockedReason: "archived" | "category_inactive" | null;
+  /**
+   * «مسودة»: غير منشور على الموقع، لكن الطلب اليدوي يقبله بشرط المخزون.
+   * معلومة لا مانع.
+   */
+  isDraft: boolean;
 };
 
 export async function searchProductsForOrder(
@@ -44,16 +54,19 @@ export async function searchProductsForOrder(
       unit_label: string;
       status: string;
       purchase_price: string | null;
+      category_active: boolean | null;
     }[]
   >`
-    select id, sku, name_ar, sale_price, stock_quantity, min_order_qty, unit_label, status, purchase_price
-    from public.products
-    where sku ilike ${pattern} or name_ar ilike ${pattern}
+    select p.id, p.sku, p.name_ar, p.sale_price, p.stock_quantity, p.min_order_qty, p.unit_label,
+           p.status, p.purchase_price, c.is_active as category_active
+    from public.products p
+    left join public.categories c on c.id = p.category_id
+    where p.sku ilike ${pattern} or p.name_ar ilike ${pattern}
     order by
       -- مطابقة SKU حرفياً أولاً: المدير الذي يكتب SKU كاملاً يعرف ما يريد.
-      case when lower(sku) = lower(${trimmed}) then 0 else 1 end,
-      stock_quantity > 0 desc,
-      name_ar
+      case when lower(p.sku) = lower(${trimmed}) then 0 else 1 end,
+      p.stock_quantity > 0 desc,
+      p.name_ar
     limit ${limit}
   `;
 
@@ -67,6 +80,9 @@ export async function searchProductsForOrder(
     unitLabel: r.unit_label,
     isOutOfStock: r.status === "out_of_stock",
     purchasePriceMad: r.purchase_price === null ? null : Number(r.purchase_price),
+    blockedReason:
+      r.status === "archived" ? "archived" : r.category_active === true ? null : "category_inactive",
+    isDraft: r.status === "draft",
   }));
 }
 
