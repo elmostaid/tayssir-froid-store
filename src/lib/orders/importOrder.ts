@@ -288,11 +288,53 @@ export async function buildOrderDraft(input: unknown): Promise<ImportResult> {
     });
   }
 
+  // ## نفس المنتج في أكثر من سطر
+  //
+  // محرّر الطلب يحمل سطراً واحداً لكل منتج (الكمية والثمن والحذف بالمنتج)،
+  // فسطران لنفس المنتج كانا يظهران بطاقتين متطابقتين يعدّل حذفُ إحداهما
+  // الأخرى. بنفس الثمن: يُدمجان بمجموع الكمية مع تنبيه، فلا يضيع شيء. بثمنين
+  // مختلفين: لا نختار ثمناً بدل المدير — يُرفض البون مع ذكر الثمنين. والمخزون
+  // يُقارن بالمجموع لا بكل سطر وحده (نفس ما يفعله الحفظ).
+  const merged: ImportedItemDraft[] = [];
+  const byProduct = new Map<number, { item: ImportedItemDraft; lines: number; prices: Set<number> }>();
+  for (const item of items) {
+    const group = byProduct.get(item.productId);
+    if (!group) {
+      const copy = { ...item };
+      byProduct.set(item.productId, { item: copy, lines: 1, prices: new Set([item.unitPrice]) });
+      merged.push(copy);
+      continue;
+    }
+    group.lines += 1;
+    group.prices.add(item.unitPrice);
+    group.item.quantity += item.quantity;
+  }
+  for (const { item, lines, prices } of byProduct.values()) {
+    if (lines < 2) continue;
+    if (prices.size > 1) {
+      errors.push({
+        field: "items",
+        message: `"${item.name}" (${item.sku}) مكرّر في ${lines} أسطر بأثمنة مختلفة (${[...prices].join(" و ")}) — وحّد الثمن في البون ثم أعد القراءة.`,
+      });
+      continue;
+    }
+    warnings.push({
+      field: "items",
+      message: `"${item.name}" (${item.sku}) مكرّر في ${lines} أسطر بنفس الثمن — دُمج في سطر واحد بكمية ${item.quantity}.`,
+    });
+    if (item.stockQuantity < item.quantity) {
+      errors.push({
+        field: "items",
+        message: `المخزون المتوفر من "${item.name}" هو ${item.stockQuantity} فقط، ومجموع أسطره في البون ${item.quantity}.`,
+      });
+    }
+  }
+
   if (errors.length > 0) return { ok: false, errors };
 
   return {
     ok: true,
-    warnings,
+    warnings: warnings.filter((w, i) => warnings.findIndex((x) => x.message === w.message) === i),
     draft: {
       customerName,
       phone,
@@ -302,7 +344,7 @@ export async function buildOrderDraft(input: unknown): Promise<ImportResult> {
       source: rawSource as OrderSource,
       deliveryFee: deliveryFee ?? 0,
       actualDeliveryCost,
-      items,
+      items: merged,
     },
   };
 }

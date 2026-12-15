@@ -324,6 +324,11 @@ describe("طلبية من بون", () => {
     const draft = await buildOrderDraft(parsed.value);
     expect(draft.ok).toBe(true);
     if (!draft.ok) return;
+    // سطرا نفس المنتج بنفس الثمن: سطر واحد بمجموع الكمية، مع تنبيه.
+    const okLines = draft.draft.items.filter((i) => i.sku === "LI-OK-001");
+    expect(okLines).toHaveLength(1);
+    expect(okLines[0].quantity).toBe(3);
+    expect(draft.warnings.map((w) => w.message).join("\n")).toMatch(/مكرّر في 2 أسطر بنفس الثمن — دُمج في سطر واحد بكمية 3/);
     const okBefore = await stockOf("LI-OK-001");
     const result = await createManualOrder(
       input(draft.draft.items.map((i) => ({ productId: i.productId, quantity: i.quantity })))
@@ -332,5 +337,35 @@ describe("طلبية من بون", () => {
     expect(await stockOf("LI-OK-001")).toBe(okBefore - 3);
     expect(await stockOf("LI-DRAFT-001")).toBe(4);
     expect(await statusOf("LI-DRAFT-001")).toBe("draft");
+  });
+
+  test("نفس المنتج بثمنين مختلفين في البون: رفض بذكر الثمنين، لا اختيار ثمن بدل المدير", async () => {
+    const parsed = parseOrderJson(
+      bon([
+        { sku: "LI-OK-001", quantity: 1, unit_price: 20 },
+        { sku: "LI-OK-001", quantity: 1, unit_price: 18 },
+      ])
+    );
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    const draft = await buildOrderDraft(parsed.value);
+    expect(draft.ok).toBe(false);
+    if (!draft.ok) expect(draft.errors.map((e) => e.message).join("\n")).toMatch(/مكرّر في 2 أسطر بأثمنة مختلفة \(20 و 18\)/);
+  });
+
+  test("أسطر مكرّرة يتجاوز مجموعها المخزون (وكل سطر وحده داخله): رفض بالمجموع", async () => {
+    const stock = await stockOf("LI-OK-001");
+    const half = Math.floor(stock / 2) + 1;
+    const parsed = parseOrderJson(
+      bon([
+        { sku: "LI-OK-001", quantity: half, unit_price: 20 },
+        { sku: "LI-OK-001", quantity: half, unit_price: 20 },
+      ])
+    );
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    const draft = await buildOrderDraft(parsed.value);
+    expect(draft.ok).toBe(false);
+    if (!draft.ok) expect(draft.errors.map((e) => e.message).join("\n")).toContain(`ومجموع أسطره في البون ${half * 2}`);
   });
 });
