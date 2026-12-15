@@ -6,9 +6,7 @@
 export type LineIssueReason =
   /** المعرّف لا يقابل أي منتج (حُذف، أو معرّف خاطئ في مسودة قديمة). */
   | "deleted"
-  /** المنتج «مسودة»: غير منشور. */
-  | "draft"
-  /** المنتج «مؤرشف». */
+  /** المنتج «مؤرشف»: لا يُباع. («المسودة» تُقبل في البيع اليدوي بشرط المخزون.) */
   | "archived"
   /** تصنيف المنتج معطَّل، فالمنتج مخفي معه. */
   | "category_inactive"
@@ -38,7 +36,6 @@ export type LineIssue = {
 
 export const LINE_ISSUE_LABELS: Record<LineIssueReason, string> = {
   deleted: "منتج محذوف أو معرّف غير صحيح",
-  draft: "منتج غير منشور (مسودة)",
   archived: "منتج مؤرشف",
   category_inactive: "تصنيفه معطَّل",
   variant_missing: "النوع المختار غير متوفر",

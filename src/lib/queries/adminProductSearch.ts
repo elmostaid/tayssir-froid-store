@@ -24,10 +24,15 @@ export type ProductSearchResult = {
   /** null يعني: لا ثمن شراء مسجَّل — الربح غير معروف، ولا يُخمَّن. */
   purchasePriceMad: number | null;
   /**
-   * لماذا لا يقبله حفظ الطلب، إن وُجد سبب: البحث يعرض كل المنتجات، والحفظ لا
-   * يقبل إلا المنشور (أو غير المتوفر) في تصنيف مفعَّل — انظر lineIssues.ts.
+   * لماذا لا يقبله حفظ الطلب اليدوي، إن وُجد سبب: مؤرشف، أو في تصنيف معطَّل.
+   * نفس شروط الحفظ والتشخيص حرفياً (resolveLines + lineIssues.ts).
    */
-  blockedReason: "draft" | "archived" | "category_inactive" | null;
+  blockedReason: "archived" | "category_inactive" | null;
+  /**
+   * «مسودة»: غير منشور على الموقع، لكن الطلب اليدوي يقبله بشرط المخزون.
+   * معلومة لا مانع.
+   */
+  isDraft: boolean;
 };
 
 export async function searchProductsForOrder(
@@ -76,11 +81,8 @@ export async function searchProductsForOrder(
     isOutOfStock: r.status === "out_of_stock",
     purchasePriceMad: r.purchase_price === null ? null : Number(r.purchase_price),
     blockedReason:
-      r.status === "draft" || r.status === "archived"
-        ? r.status
-        : r.category_active === true
-          ? null
-          : "category_inactive",
+      r.status === "archived" ? "archived" : r.category_active === true ? null : "category_inactive",
+    isDraft: r.status === "draft",
   }));
 }
 

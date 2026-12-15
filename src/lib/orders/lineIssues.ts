@@ -16,9 +16,17 @@ export type { LineIssue, LineIssueReason } from "@/lib/orders/lineIssueTypes";
  * البحث ويُضاف ويبدو «موجوداً»، ثم يرفضه الحفظ برسالة عامة بلا اسم. وفي
  * الإنتاج 16 منتجاً بهذه الحالة، كلها بمخزون.
  *
- * هذه الوحدة **لا تغيّر أي قاعدة**: ما كان مرفوضاً يبقى مرفوضاً. تقول فقط
- * أيّ منتج، ولماذا بالضبط، وكلَّ المنتجات دفعة واحدة — والحجز الذرّي في
- * reserveStock يبقى هو الحارس الفعلي للمخزون.
+ * ## الشرط الواحد (قرار صاحب المشروع)
+ *
+ * البيع اليدوي من لوحة الإدارة يقبل «المنشور» و«غير المتوفر» و«المسودة»
+ * (بشرط المخزون — المسودة لا تُحفظ أبداً «غير متوفر»)، في تصنيف مفعَّل.
+ * المؤرشف والمحذوف والتصنيف المعطَّل مرفوضة. المسودة تبقى مخفية عن الموقع.
+ * نفس الشرط في البحث (adminProductSearch) والبون (importOrder) والتحقق الحيّ
+ * (checkOrderLinesAction) والحفظ (resolveOrderLines + includeUnpublished)،
+ * فلا يقبل أحدها ما يرفضه غيره.
+ *
+ * هذه الوحدة تقول أيّ منتج يمنع الحفظ، ولماذا بالضبط، وكلَّ المنتجات دفعة
+ * واحدة — والحجز الذرّي في reserveStock يبقى هو الحارس الفعلي للمخزون.
  */
 
 type ProductRow = {
@@ -47,7 +55,8 @@ const lineKey = (productId: number, variantId: number | null) => `${productId}:$
  *
  * `checkStock`: الطلب اليدوي الجديد يرفض الحفظ إن لم يكفِ المخزون (الحجز
  * الذرّي يرمي)، فالتشخيص المسبق يعرض كل السطور الناقصة معاً بدل أوّلها.
- * تعديل طلب قائم لا يحتاجه: هناك يُحفظ السطر الناقص بحالة «غير متوفر».
+ * تعديل طلب قائم لا يحتاجه: هناك يُحفظ السطر الناقص بحالة «غير متوفر» —
+ * إلا المنتج «المسودة»: لا يُباع يدوياً إلا بمخزون كافٍ، فيُفحص دائماً.
  *
  * `reservedByKey`: كميات يحجزها الطلب أصلاً (تعديل طلب قائم) — تُضاف إلى
  * المتاح.
@@ -119,15 +128,17 @@ export async function diagnoseOrderLines(
     const who = `«${product.name_ar}» (${product.sku})`;
     const known = { ...base, sku: product.sku, name: product.name_ar, imagePath: product.image_path };
 
-    if (product.status === "draft" || product.status === "archived") {
-      const state = product.status === "draft" ? "غير منشور (مسودة)" : "مؤرشف";
+    // «المسودة» تُقبل في البيع اليدوي (بشرط المخزون، أسفله) ولا تظهر في الموقع.
+    // المؤرشف وحده مرفوض.
+    if (product.status === "archived") {
       issues.push({
         ...known,
-        reason: product.status === "draft" ? "draft" : "archived",
-        message: `${who} ${state}، فلا يقبله الحفظ. انشره من صفحة المنتج، أو استبدله، أو احذفه من الطلب.`,
+        reason: "archived",
+        message: `${who} مؤرشف، فلا يُباع. استبدله أو احذفه من الطلب، أو أرجعه من صفحة المنتج إن كان ذلك خطأ.`,
       });
       continue;
     }
+    const isDraft = product.status === "draft";
     if (product.category_active === false || product.category_active === null) {
       issues.push({
         ...known,
@@ -162,7 +173,7 @@ export async function diagnoseOrderLines(
       continue;
     }
 
-    if (options.checkStock) {
+    if (options.checkStock || isDraft) {
       const key = lineKey(item.productId, item.variantId);
       if (reportedStock.has(key)) continue;
       const requested = requestedByKey.get(key) ?? item.quantity;
@@ -173,7 +184,9 @@ export async function diagnoseOrderLines(
           ...known,
           reason: "insufficient_stock",
           available: Math.max(available, 0),
-          message: `المخزون المتوفر من ${label} هو ${Math.max(available, 0)} والمطلوب ${requested}. خفّض الكمية، أو صحّح المخزون، أو استبدل المنتج.`,
+          message: `المخزون المتوفر من ${label} هو ${Math.max(available, 0)} والمطلوب ${requested}.${
+            isDraft ? " المنتج غير منشور على الموقع، ولا يُباع يدوياً إلا بمخزون كافٍ." : ""
+          } خفّض الكمية، أو صحّح المخزون، أو استبدل المنتج.`,
         });
       }
     }

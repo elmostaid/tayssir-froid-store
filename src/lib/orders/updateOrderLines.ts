@@ -87,9 +87,20 @@ export async function updateOrderLines(
     return error("deliveryFee", "مصاريف التوصيل غير صالحة.");
   }
 
-  // المنتج نفسه (غير منشور، تصنيف معطَّل، محذوف…) يُشخَّص هنا بالاسم والسبب.
-  // المخزون لا: في التعديل يُحفظ السطر الناقص بحالة «غير متوفر» كما كان.
-  const issues = await diagnoseOrderLines(input.items, { checkStock: false });
+  // المنتج نفسه (مؤرشف، تصنيف معطَّل، محذوف…) يُشخَّص هنا بالاسم والسبب.
+  // المخزون لا: في التعديل يُحفظ السطر الناقص بحالة «غير متوفر» كما كان —
+  // إلا المنتج «المسودة»، فلا يُباع يدوياً إلا بمخزون كافٍ. ما يحجزه هذا
+  // الطلب أصلاً من نفس المنتج يُحسب ضمن المتاح.
+  const reservedRows = await sql<{ product_id: number; variant_id: number | null; quantity: number }[]>`
+    select product_id, variant_id, quantity from public.order_items
+    where order_id = ${input.orderId} and line_status = 'reserved' and product_id is not null
+  `;
+  const reservedByKey = new Map<string, number>();
+  for (const r of reservedRows) {
+    const key = `${r.product_id}:${r.variant_id ?? "base"}`;
+    reservedByKey.set(key, (reservedByKey.get(key) ?? 0) + Number(r.quantity));
+  }
+  const issues = await diagnoseOrderLines(input.items, { checkStock: false, reservedByKey });
   if (issues.length > 0) return { ok: false, errors: issueErrors(issues) };
 
   const { lines, errors } = await resolveOrderLines(input.items, MANUAL_LINE_RULES);

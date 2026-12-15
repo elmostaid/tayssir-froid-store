@@ -591,17 +591,25 @@ async function withIssueImages(errors: CreateOrderFieldError[]): Promise<CreateO
  * يرفض الحفظ.
  */
 export async function checkOrderLinesAction(
-  items: { productId: number; quantity: number }[],
+  items: { productId: number; quantity: number; reservedQuantity?: number }[],
   mode: "create" | "edit"
 ): Promise<{ ok: true; issues: LineIssue[] } | { ok: false; error: string }> {
   const auth = await requireOwner();
   if ("error" in auth) return { ok: false, error: auth.error };
   if (!Array.isArray(items) || items.length > 200) return { ok: false, error: "سطور غير صالحة." };
-  const lines: LineRequest[] = items
-    .filter((i) => Number.isInteger(i?.productId) && i.productId > 0)
-    .map((i) => ({ productId: i.productId, variantId: null, quantity: Number(i.quantity) }));
+  const valid = items.filter((i) => Number.isInteger(i?.productId) && i.productId > 0);
+  const lines: LineRequest[] = valid.map((i) => ({ productId: i.productId, variantId: null, quantity: Number(i.quantity) }));
+  // في التعديل: ما يحجزه الطلب أصلاً يُحسب ضمن المتاح (للمنتج «المسودة»).
+  // هذا الفحص استشاري؛ الحفظ يعيد حساب المحجوز من القاعدة نفسها.
+  const reservedByKey = new Map<string, number>();
+  if (mode === "edit") {
+    for (const i of valid) {
+      const reserved = Math.max(0, Math.floor(Number(i.reservedQuantity) || 0));
+      if (reserved > 0) reservedByKey.set(`${i.productId}:base`, (reservedByKey.get(`${i.productId}:base`) ?? 0) + reserved);
+    }
+  }
   try {
-    const issues = await diagnoseOrderLines(lines, { checkStock: mode === "create" });
+    const issues = await diagnoseOrderLines(lines, { checkStock: mode === "create", reservedByKey });
     const withImages = await withIssueImages(issues.map((issue) => ({ field: "", message: "", issue })));
     return { ok: true, issues: withImages.flatMap((e) => (e.issue ? [e.issue] : [])) };
   } catch (error) {

@@ -27,17 +27,17 @@ const line = (productId: number, name: string, quantity: number, stockQuantity =
   reservedQuantity: 0,
 });
 
-const draftIssue: LineIssue = {
+const archivedIssue: LineIssue = {
   productId: 2,
   variantId: null,
-  reason: "draft",
+  reason: "archived",
   sku: "TF-2",
   name: "راس صفارة",
   imagePath: "x.webp",
   imageUrl: "https://example.test/x.webp",
   quantity: 3,
   available: null,
-  message: "«راس صفارة» (TF-2) غير منشور (مسودة)، فلا يقبله الحفظ.",
+  message: "«راس صفارة» (TF-2) مؤرشف، فلا يُباع.",
 };
 const stockIssue: LineIssue = {
   productId: 3,
@@ -63,20 +63,20 @@ describe("المنتجات التي تمنع الحفظ", () => {
       <OrderLinesEditor
         initialLines={[line(1, "قطعة سليمة", 2), line(2, "راس صفارة", 3), line(3, "غاز", 9, 4)]}
         initialDeliveryFee={0}
-        saveIssues={[draftIssue, stockIssue]}
+        saveIssues={[archivedIssue, stockIssue]}
         overStockBlocksSave
       />
     );
     const alert = screen.getByRole("alert");
     expect(alert.textContent).toContain("2 منتجات تمنع حفظ الطلب");
     expect(alert.textContent).toContain("راس صفارة");
-    expect(alert.textContent).toContain("منتج غير منشور (مسودة)");
+    expect(alert.textContent).toContain("منتج مؤرشف");
     expect(alert.textContent).toContain("المخزون غير كافٍ");
     expect(within(alert).getByRole("button", { name: "الانتقال إلى المنتج الذي فيه المشكلة" })).toBeTruthy();
 
     const bad = document.getElementById("order-line-2")!;
     expect(bad.className).toContain("border-red-500");
-    expect(bad.getAttribute("data-issue")).toBe("draft");
+    expect(bad.getAttribute("data-issue")).toBe("archived");
     expect(bad.querySelector("img")?.getAttribute("src")).toBe("https://example.test/x.webp");
     expect(within(bad).getByRole("link", { name: /فتح صفحة المنتج/ }).getAttribute("href")).toBe("/admin/products/2");
     expect(document.getElementById("order-line-1")!.className).not.toContain("border-red-500");
@@ -86,7 +86,7 @@ describe("المنتجات التي تمنع الحفظ", () => {
     const scroll = vi.fn();
     Element.prototype.scrollIntoView = scroll;
     render(
-      <OrderLinesEditor initialLines={[line(1, "قطعة", 1), line(2, "راس صفارة", 3)]} initialDeliveryFee={0} saveIssues={[draftIssue]} />
+      <OrderLinesEditor initialLines={[line(1, "قطعة", 1), line(2, "راس صفارة", 3)]} initialDeliveryFee={0} saveIssues={[archivedIssue]} />
     );
     fireEvent.click(screen.getByRole("button", { name: "الانتقال إلى المنتج الذي فيه المشكلة" }));
     expect(scroll).toHaveBeenCalled();
@@ -98,7 +98,7 @@ describe("المنتجات التي تمنع الحفظ", () => {
       <OrderLinesEditor
         initialLines={[line(1, "قطعة سليمة", 2), line(2, "راس صفارة", 3), line(3, "غاز", 9, 4)]}
         initialDeliveryFee={15}
-        saveIssues={[draftIssue, stockIssue]}
+        saveIssues={[archivedIssue, stockIssue]}
       />
     );
     fireEvent.click(screen.getByRole("button", { name: "اجعل الكمية 4 (المتوفر)" }));
@@ -121,7 +121,7 @@ describe("المنتجات التي تمنع الحفظ", () => {
         initialLines={[line(1, "قطعة سليمة", 2), line(2, "راس صفارة", 3)]}
         initialDeliveryFee={0}
         checkMode="create"
-        saveIssues={[draftIssue]}
+        saveIssues={[archivedIssue]}
       />
     );
     expect(screen.getByRole("alert")).toBeTruthy();
@@ -129,14 +129,14 @@ describe("المنتجات التي تمنع الحفظ", () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(600);
     });
-    expect(checkMock).toHaveBeenLastCalledWith([{ productId: 1, quantity: 2 }], "create");
+    expect(checkMock).toHaveBeenLastCalledWith([{ productId: 1, quantity: 2, reservedQuantity: 0 }], "create");
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.getByRole("status").textContent).toContain("تم حلّ كل المشاكل");
   });
 
   test("الفحص الحيّ يكتشف المشكلة قبل الحفظ (منتج أُضيف من البحث أو البون)", async () => {
     vi.useFakeTimers();
-    checkMock.mockResolvedValue({ ok: true, issues: [draftIssue] });
+    checkMock.mockResolvedValue({ ok: true, issues: [archivedIssue] });
     render(
       <OrderLinesEditor initialLines={[line(1, "قطعة", 1), line(2, "راس صفارة", 3)]} initialDeliveryFee={0} checkMode="create" />
     );
@@ -145,6 +145,6 @@ describe("المنتجات التي تمنع الحفظ", () => {
       await vi.advanceTimersByTimeAsync(600);
     });
     expect(screen.getByRole("alert").textContent).toContain("منتج واحد يمنع حفظ الطلب");
-    expect(document.getElementById("order-line-2")!.getAttribute("data-issue")).toBe("draft");
+    expect(document.getElementById("order-line-2")!.getAttribute("data-issue")).toBe("archived");
   });
 });

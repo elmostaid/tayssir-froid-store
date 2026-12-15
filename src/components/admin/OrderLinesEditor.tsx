@@ -36,7 +36,6 @@ const SEARCH_DEBOUNCE_MS = 300;
 const CHECK_DEBOUNCE_MS = 500;
 
 const BLOCKED_LABELS: Record<NonNullable<ProductSearchResult["blockedReason"]>, string> = {
-  draft: "غير منشور (مسودة) — لن يقبله الحفظ",
   archived: "مؤرشف — لن يقبله الحفظ",
   category_inactive: "تصنيفه معطَّل — لن يقبله الحفظ",
 };
@@ -127,7 +126,7 @@ export function OrderLinesEditor({
   useEffect(() => {
     if (!checkMode) return;
     const seq = ++checkSeq.current;
-    const items = lines.map((l) => ({ productId: l.productId, quantity: l.quantity }));
+    const items = lines.map((l) => ({ productId: l.productId, quantity: l.quantity, reservedQuantity: l.reservedQuantity }));
     const key = linesKeyOf(lines);
     const timer = window.setTimeout(async () => {
       if (items.length === 0) {
@@ -391,6 +390,11 @@ export function OrderLinesEditor({
                     {product.blockedReason && (
                       <span className="block text-[11px] font-semibold text-red-600">
                         {BLOCKED_LABELS[product.blockedReason]}
+                      </span>
+                    )}
+                    {!product.blockedReason && product.isDraft && (
+                      <span className="block text-[11px] font-semibold text-amber-700">
+                        غير منشور على الموقع — يُباع يدوياً فقط، بشرط المخزون
                       </span>
                     )}
                   </span>
