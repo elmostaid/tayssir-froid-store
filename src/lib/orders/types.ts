@@ -1,6 +1,7 @@
 import type { OrderAttribution } from "@/lib/attribution/types";
 import type { AnalyticsSessionContext } from "@/lib/analytics/events";
 import type { AdConsent } from "@/lib/privacy/consent";
+import type { LineIssue } from "@/lib/orders/lineIssueTypes";
 
 export type CartItemInput = {
   productId: number;
@@ -60,6 +61,8 @@ export type CreateOrderFieldError = {
   /** اسم الحقل، أو "items" لخطأ عام على السلة، أو productId كنص لخطأ خاص بسطر معيّن */
   field: string;
   message: string;
+  /** تشخيص كامل لسطر يمنع الحفظ (المنتج، السبب، المتاح) — انظر lineIssues.ts. */
+  issue?: LineIssue;
 };
 
 export type RejectedLineSummary = {

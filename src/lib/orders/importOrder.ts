@@ -195,10 +195,15 @@ export async function buildOrderDraft(input: unknown): Promise<ImportResult> {
           sale_price: string;
           purchase_price: string | null;
           stock_quantity: number;
+          status: string;
+          category_active: boolean | null;
         }[]
       >`
-        select id, sku, name_ar, sale_price, purchase_price, stock_quantity
-        from public.products where lower(sku) = any(${skus})
+        select p.id, p.sku, p.name_ar, p.sale_price, p.purchase_price, p.stock_quantity,
+               p.status, c.is_active as category_active
+        from public.products p
+        left join public.categories c on c.id = p.category_id
+        where lower(p.sku) = any(${skus})
       `
     : [];
 
@@ -251,6 +256,19 @@ export async function buildOrderDraft(input: unknown): Promise<ImportResult> {
     }
     if (product.purchase_price === null) {
       warnings.push({ field: where, message: `"${product.name_ar}": لا ثمن شراء مسجَّل، فربح هذا السطر غير معروف.` });
+    }
+    // البون يُقرأ من كل المنتجات، والحفظ لا يقبل إلا المنشور في تصنيف مفعَّل:
+    // نقولها الآن بالاسم بدل رفضٍ عام عند الحفظ (انظر lineIssues.ts).
+    if (product.status === "draft" || product.status === "archived") {
+      warnings.push({
+        field: where,
+        message: `"${product.name_ar}" (${product.sku}) ${product.status === "draft" ? "غير منشور (مسودة)" : "مؤرشف"} — لن يُقبل عند الحفظ حتى يُنشر، أو استبدله أو احذفه.`,
+      });
+    } else if (product.category_active !== true) {
+      warnings.push({
+        field: where,
+        message: `"${product.name_ar}" (${product.sku}) في تصنيف معطَّل — لن يُقبل عند الحفظ حتى يُفعَّل التصنيف، أو استبدله أو احذفه.`,
+      });
     }
 
     items.push({

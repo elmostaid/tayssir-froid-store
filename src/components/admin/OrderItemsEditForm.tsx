@@ -1,9 +1,10 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useMemo, useState } from "react";
 import { unstable_rethrow } from "next/navigation";
 import { updateOrderLinesAction, type OrderEditState } from "@/app/admin/(protected)/orders/actions";
 import { OrderLinesEditor, type EditableLine } from "@/components/admin/OrderLinesEditor";
+import type { LineIssue } from "@/lib/orders/lineIssueTypes";
 
 const initialState: OrderEditState = { error: null };
 
@@ -41,6 +42,11 @@ export function OrderItemsEditForm({
     initialState
   );
 
+  const saveIssues = useMemo<LineIssue[] | undefined>(() => {
+    const found = (state.fieldErrors ?? []).flatMap((e) => (e.issue ? [e.issue] : []));
+    return found.length > 0 ? found : undefined;
+  }, [state]);
+
   if (lockedReason) {
     return (
       <div className="mt-3 rounded-xl border border-neutral-200 bg-neutral-50 p-3 text-xs leading-relaxed text-neutral-600">
@@ -74,6 +80,8 @@ export function OrderItemsEditForm({
         initialDeliveryFee={deliveryFee}
         disabled={pending}
         deliveryFeeLabel="مصاريف التوصيل (تُحفَظ مع هذا التعديل)"
+        checkMode="edit"
+        saveIssues={saveIssues}
       />
 
       {state.error && (
