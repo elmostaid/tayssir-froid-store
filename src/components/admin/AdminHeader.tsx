@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import Link from "next/link";
+import Link from "@/components/Link";
 import { usePathname } from "next/navigation";
 import { signOutAdmin } from "@/app/admin/actions";
 import type { AdminRole } from "@/lib/auth/requireAdmin";
@@ -23,8 +23,11 @@ const NAV_ITEMS: NavItem[] = [
   { href: "/admin/products", label: "المنتجات", adminOnly: true },
   { href: "/admin/categories", label: "التصنيفات", adminOnly: true },
   { href: "/admin/featured", label: "الأكثر طلباً", adminOnly: true },
+  { href: "/admin/campaign-images", label: "صور الحملات", adminOnly: true },
   { href: "/admin/customers", label: "الزبائن", adminOnly: true },
   { href: "/admin/reports", label: "التقارير والأرباح", adminOnly: true },
+  { href: "/admin/finance", label: "الوضع المالي", adminOnly: true },
+  { href: "/admin/settlements", label: "تسويات التوصيل", adminOnly: true },
   { href: "/admin/expenses", label: "المصاريف", adminOnly: true },
   { href: "/admin/analytics", label: "تحليلات الزوّار", adminOnly: true },
   { href: "/admin/settings", label: "الإعدادات", adminOnly: true },

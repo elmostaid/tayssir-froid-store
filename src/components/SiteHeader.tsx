@@ -1,9 +1,9 @@
-import Image from "next/image";
-import Link from "next/link";
+import Link from "@/components/Link";
 import { getFilteredCategories } from "@/lib/queries/catalog";
 import { getSettings, FALLBACK_SETTINGS } from "@/lib/queries/settings";
 import { safeQuery } from "@/lib/safeQuery";
-import { buildWhatsAppLink } from "@/lib/whatsapp";
+import { ProductImage } from "@/components/ProductImage";
+import { THUMB_WIDTHS } from "@/lib/images/variants";
 import { CartBadge } from "@/components/CartBadge";
 import { HeaderWhatsAppButton } from "@/components/HeaderWhatsAppButton";
 import { MobileNav } from "@/components/MobileNav";
@@ -16,10 +16,8 @@ export async function SiteHeader() {
     safeQuery(() => getSettings(), FALLBACK_SETTINGS, "SiteHeader.getSettings"),
   ]);
 
-  const whatsappLink = buildWhatsAppLink(
-    settings.whatsappNumber,
-    `مرحباً، عندي سؤال بخصوص منتجات ${settings.storeName}.`
-  );
+  // الرابط نفسه يُبنى في المتصفح لحظة الضغط، بمرجع Q- — انظر WhatsAppInquiryLink.
+  const inquiryMessage = `مرحباً، عندي سؤال بخصوص منتجات ${settings.storeName}.`;
 
   return (
     <header className="sticky top-0 z-40 border-b border-neutral-200 bg-white/95 backdrop-blur">
@@ -29,12 +27,24 @@ export async function SiteHeader() {
           المُحرَّرة هي ما يجعل نصّي «لإتمام الطلب» و«استفسار» يُضافان بلا
           أن يخسر الشعار أو البحث أو القائمة شيئاً. */}
       <div className="mx-auto flex max-w-6xl items-center gap-2 px-3 py-2 sm:gap-3 sm:px-4 sm:py-2.5">
-        <MobileNav categories={categories} whatsappLink={whatsappLink} />
+        <MobileNav
+          categories={categories}
+          whatsappNumber={settings.whatsappNumber}
+          inquiryMessage={inquiryMessage}
+        />
 
         <Link href="/" className="flex min-w-0 flex-col items-start gap-0.5">
-          <Image
-            src="/brand/logo-tayssir-froid.png"
+          {/*
+           * الشعار يظهر فوق الطيّة في **كل** صفحة، وأصله PNG بعرض 600
+           * (33 KB) يُعرض بارتفاع 32–36px أي ~101 CSS px عرضاً. نسخة 360
+           * WebP تكفي كثافة 3× بـ~7 KB، والأصل يبقى احتياطاً كبقية الصور.
+           */}
+          <ProductImage
+            storagePath="brand/logo-tayssir-froid.png"
+            resolvedSrc="/brand/logo-tayssir-froid.png"
             alt="Tayssir Froid"
+            widths={THUMB_WIDTHS}
+            sizes="101px"
             width={169}
             height={60}
             priority
@@ -84,7 +94,10 @@ export async function SiteHeader() {
           <CartBadge />
           {/* الاستفسار، لا إتمام الطلب — ويغيب في /checkout. التفاصيل في
               components/HeaderWhatsAppButton.tsx. */}
-          <HeaderWhatsAppButton href={whatsappLink} />
+          <HeaderWhatsAppButton
+            whatsappNumber={settings.whatsappNumber}
+            inquiryMessage={inquiryMessage}
+          />
         </div>
       </div>
 

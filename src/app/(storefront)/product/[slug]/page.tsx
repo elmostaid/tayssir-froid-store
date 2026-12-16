@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
-import Image from "next/image";
-import Link from "next/link";
+import Link from "@/components/Link";
 import { notFound } from "next/navigation";
 import {
   getProductBySlug,
@@ -10,8 +9,11 @@ import {
 import { getSettings, FALLBACK_SETTINGS } from "@/lib/queries/settings";
 import { resolveImageUrl } from "@/lib/images";
 import { resolveProductImageUrl, resolveProductImageUrls } from "@/lib/storage/resolveProductImageUrl";
+import { ProductImage } from "@/components/ProductImage";
+import { THUMB_WIDTHS } from "@/lib/images/variants";
 import { formatMad } from "@/lib/format";
-import { buildProductWhatsAppLink } from "@/lib/whatsapp";
+import { productInquiryMessage } from "@/lib/whatsapp";
+import { WhatsAppInquiryLink } from "@/components/WhatsAppInquiryLink";
 import { DELIVERY_AVAILABILITY, DELIVERY_COST_TIMING } from "@/lib/delivery";
 import { safeQuery } from "@/lib/safeQuery";
 import { AddToCartForm } from "@/components/AddToCartForm";
@@ -88,7 +90,7 @@ export default async function ProductPage({ params }: Props) {
   const imageUrlByPath = await resolveProductImageUrls(images.map((img) => img.storage_path));
   const resolveGalleryUrl = (storagePath: string) => imageUrlByPath[storagePath] ?? resolveImageUrl(storagePath);
   const mainImageUrl = mainImage ? resolveGalleryUrl(mainImage.storage_path) : null;
-  const whatsappLink = buildProductWhatsAppLink(settings.whatsappNumber, product.name_ar, product.sku);
+  const inquiryMessage = productInquiryMessage(product.name_ar, product.sku);
   const isUnavailable = product.status === "out_of_stock" || product.stock_quantity <= 0;
   const statusLabel =
     product.status === "out_of_stock"
@@ -141,13 +143,20 @@ export default async function ProductPage({ params }: Props) {
         <div>
           <div className="relative aspect-square w-full overflow-hidden rounded-xl border border-neutral-200 bg-neutral-100">
             {mainImage && mainImageUrl ? (
-              <Image
-                src={mainImageUrl}
+              <ProductImage
+                storagePath={mainImage.storage_path}
+                resolvedSrc={mainImageUrl}
                 alt={mainImage.alt_text_ar ?? product.name_ar}
-                fill
                 sizes="(max-width: 768px) 100vw, 500px"
-                className="object-contain"
+                // **بلا نسخة محسَّنة عمداً.** هذه الصورة تُعرض بعرض الشاشة
+                // كاملاً (1170 بكسلاً على كثافة 3×)، والقياس أثبت أن
+                // WebP@1080 لأصولنا (1200×1600 أصلاً) **أكبر من الأصل
+                // بـ11%**. فنسخة 540 كانت ستُكبَّر وتبدو ناعمة لصنايعي
+                // يفحص القطعة، ونسخة 1080 كانت ستُثقل الصفحة. الأصل هو
+                // الخيار الصحيح هنا — بلا تغيير عمّا يراه الزبون اليوم.
+                widths={null}
                 priority
+                className="absolute inset-0 h-full w-full object-contain"
               />
             ) : (
               <div className="flex h-full w-full items-center justify-center text-sm text-neutral-400">
@@ -162,13 +171,13 @@ export default async function ProductPage({ params }: Props) {
                   key={image.id}
                   className="relative aspect-square overflow-hidden rounded-lg border border-neutral-200 bg-neutral-100"
                 >
-                  <Image
-                    src={resolveGalleryUrl(image.storage_path)}
+                  <ProductImage
+                    storagePath={image.storage_path}
+                    resolvedSrc={resolveGalleryUrl(image.storage_path)}
                     alt={image.alt_text_ar ?? product.name_ar}
-                    fill
                     sizes="120px"
-                    className="object-contain"
-                    loading="lazy"
+                    widths={THUMB_WIDTHS}
+                    className="absolute inset-0 h-full w-full object-contain"
                   />
                 </div>
               ))}
@@ -261,14 +270,15 @@ export default async function ProductPage({ params }: Props) {
             </div>
           )}
 
-          <a
-            href={whatsappLink}
-            target="_blank"
-            rel="noopener noreferrer"
+          <WhatsAppInquiryLink
+            whatsappNumber={settings.whatsappNumber}
+            message={inquiryMessage}
+            kind="product"
+            productSku={product.sku}
             className="mt-4 flex w-full items-center justify-center gap-2 rounded-full border border-whatsapp px-5 py-3 text-sm font-semibold text-whatsapp-dark transition-colors hover:bg-whatsapp hover:text-white"
           >
             استفسار عبر واتساب
-          </a>
+          </WhatsAppInquiryLink>
 
           <ul className="mt-4 flex flex-col gap-1.5 rounded-xl bg-neutral-100 p-4 text-xs text-neutral-600">
             <li>البيع بالجملة فقط</li>

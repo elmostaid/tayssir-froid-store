@@ -310,18 +310,22 @@ export function buildCartWhatsAppMessage(params: {
   whatsappNumber: string;
   /** مصدر الزيارة مختصراً (مثلاً "facebook / cpc") — يُكتب سطراً واحداً. */
   attributionNote?: string | null;
+  /** هاتف الزبون من خانة ما قبل واتساب — نسخة احتياطية فالرسالة. */
+  customerPhone?: string | null;
   maxUrlBytes?: number;
 }): string {
   const { storeName, reference, items, subtotal, whatsappNumber } = params;
   const budget = params.maxUrlBytes ?? MAX_WHATSAPP_URL_BYTES;
   const units = items.reduce((sum, item) => sum + item.quantity, 0);
   const note = params.attributionNote?.trim();
+  const phone = params.customerPhone?.trim();
 
   const compose = (lines: string[], hidden: number) => {
     const body = [
       `طلب من موقع ${storeName}`,
       `المرجع: ${reference}`,
     ];
+    if (phone) body.push(`الهاتف: ${phone}`);
     if (note) body.push(`المصدر: ${note}`);
     body.push(
       "",
@@ -335,7 +339,9 @@ export function buildCartWhatsAppMessage(params: {
       "",
       ...totalLines({ subtotal }),
       "",
-      "بغيت نكمل هاد الطلب. غادي نعطيكم الاسم والمدينة والهاتف هنا."
+      phone
+        ? "بغيت نكمل هاد الطلب. غادي نعطيكم الاسم والمدينة هنا."
+        : "بغيت نكمل هاد الطلب. غادي نعطيكم الاسم والمدينة والهاتف هنا."
     );
     return body.join("\n");
   };
@@ -343,6 +349,37 @@ export function buildCartWhatsAppMessage(params: {
   const fits = (message: string) =>
     buildWhatsAppLink(whatsappNumber, message).length <= budget;
 
+  for (const tier of NAME_TIERS) {
+    const message = compose(items.map((i) => itemLine(i, tier.nameMax, tier.withSku)), 0);
+    if (fits(message)) return message;
+  }
+  const all = items.map((i) => itemLine(i, OVERFLOW_TIER.nameMax, OVERFLOW_TIER.withSku));
+  for (let shown = all.length - 1; shown >= 1; shown--) {
+    const message = compose(all.slice(0, shown), all.length - shown);
+    if (fits(message)) return message;
+  }
+  return compose([], items.length);
+}
+
+/**
+ * رسالة «عندك سؤال على هاد المنتجات؟» من صفحة السلة (2026-12-01): سؤال، ماشي
+ * طلبية — بلا مرجع W-، بلا مجموع، وبلا «بغيت نكمل الطلب». ما كيتسجل حتى
+ * سطر فلوحة التحكم؛ الشراء عبر واتساب عندو زرّو بخانة الهاتف.
+ */
+export function buildCartQuestionMessage(params: {
+  storeName: string;
+  items: CartItem[];
+  whatsappNumber: string;
+  maxUrlBytes?: number;
+}): string {
+  const { storeName, items, whatsappNumber } = params;
+  const budget = params.maxUrlBytes ?? MAX_WHATSAPP_URL_BYTES;
+  const compose = (lines: string[], hidden: number) => {
+    const body = [`السلام عليكم، عندي سؤال على هاد المنتجات من موقع ${storeName}:`, ...lines.map((l) => `- ${l}`)];
+    if (hidden > 0) body.push(`… و${hidden} منتجاً آخر.`);
+    return body.join("\n");
+  };
+  const fits = (message: string) => buildWhatsAppLink(whatsappNumber, message).length <= budget;
   for (const tier of NAME_TIERS) {
     const message = compose(items.map((i) => itemLine(i, tier.nameMax, tier.withSku)), 0);
     if (fits(message)) return message;

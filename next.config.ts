@@ -25,17 +25,25 @@ function supabaseStorageRemotePattern(): NonNullable<NextConfig["images"]>["remo
 }
 
 const nextConfig: NextConfig = {
-  // مسارات توليد PDF (بون التحضير ووصل الزبون) تقرأ ملفات الخط العربي محلياً
-  // عبر path.join(process.cwd(), ...) وقت التشغيل بدل import ثابت، وقد لا
-  // يكتشفها تتبّع الملفات التلقائي لـVercel دائماً — نضمن تضمينها صراحةً.
+  // قارئ فواتير التوصيل (pdfjs-dist) يُحمَّل بـrequire عادي على الخادم بدل
+  // تجميعه: الحزمة تحمّل وحدة الـworker ديناميكياً، والتجميع يكسر ذلك.
+  // توليد PDF (البون والوصل): puppeteer-core و@sparticuz/chromium حتى هما
+  // بلا تجميع — chromium كيفك ملف المتصفح المضغوط من bin/ وقت التشغيل.
+  serverExternalPackages: ["pdfjs-dist", "puppeteer-core", "@sparticuz/chromium"],
+  // مسارات توليد PDF كتقرا الخط واللوغو بـpath.join(process.cwd(), ...) وقت
+  // التشغيل، والمتصفح المضغوط (bin/) ما كيتلقاش بالتتبّع التلقائي — كنضمنو
+  // تضمينهم صراحةً، غير فهاد جوج الدوال. المفاتيح globs (picomatch): «[id]»
+  // بلا escape كيتقرا مجموعة حروف وما كيطابق حتى مسار.
   outputFileTracingIncludes: {
-    "/admin/orders/[id]/picking-slip.pdf": [
+    "/admin/**/orders/\\[id\\]/picking-slip.pdf": [
       "./src/lib/pdf/fonts/**/*",
       "./public/brand/**/*",
+      "./node_modules/@sparticuz/chromium/bin/**/*",
     ],
-    "/order/[reference]/receipt.pdf": [
+    "/order/\\[reference\\]/receipt.pdf": [
       "./src/lib/pdf/fonts/**/*",
       "./public/brand/**/*",
+      "./node_modules/@sparticuz/chromium/bin/**/*",
     ],
   },
   images: {
@@ -71,6 +79,15 @@ const nextConfig: NextConfig = {
     unoptimized: true,
   },
 
+  // نسخ WebP ملفات ثابتة يقدّمها CDN مباشرة، ولا يقرؤها أي كود خادم من القرص
+  // (`/_opt` بادئة رابط فقط). لكن تتبّع الملفات يُدخل public/ كله في دوال
+  // صفحات منتجات لوحة الإدارة، بسبب `path.join(process.cwd(), "public", …)`
+  // في src/lib/storage/productImages.ts — فكانت تُضيف 47 MB لكل دالة منها
+  // بلا أي استعمال. استبعادها يُعيد تلك الدوال إلى حجمها قبل التحسين بالضبط.
+  outputFileTracingExcludes: {
+    "/*": ["public/_opt/**"],
+  },
+
   // ملفات public/ تُقدَّم افتراضياً بـ"max-age=0, must-revalidate": كل صورة
   // تكلّف رحلة تحقّق كاملة في كل زيارة حتى لو لم تتغيّر، وعلى شبكة ضعيفة
   // ذهاب وإياب لكل صورة أغلى من الصورة نفسها أحياناً.
@@ -81,6 +98,19 @@ const nextConfig: NextConfig = {
   // تحديث صامت في الخلفية.
   async headers() {
     return [
+      {
+        // نسخ WebP: `immutable` لسنة. آمنة لأن اسم كل نسخة **بصمة محتوى**
+        // أصلها (variants.ts): صورة تتغيّر = رابط جديد، فلا يمكن لمتصفح أن
+        // يحتفظ بنسخة قديمة. بلا هذه القاعدة كانت تُقدَّم بـ`max-age=0`
+        // (قِيس على المعاينة)، أي رحلة تحقّق لكل صورة في كل زيارة.
+        source: "/_opt/:path*",
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "public, max-age=31536000, immutable",
+          },
+        ],
+      },
       {
         source: "/:dir(product-images|product-images-v2|product-images-v3|categories|brand)/:path*",
         headers: [

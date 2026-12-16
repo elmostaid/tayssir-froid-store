@@ -210,7 +210,7 @@ describe("دورة الطلب الكاملة — من submitOrder (الزبون)
     const pickingSlipHtml = buildPickingSlipBodyHtml(orderDetail!, orderItemsForDisplay);
     expect(pickingSlipHtml).toContain("منتج اختبار دورة الطلب الكاملة");
     expect(pickingSlipHtml).toContain("TEST-FIXTURE-E2E-ORDER");
-    expect(pickingSlipHtml).toContain(`<td class="picking-emphasis">${quantity}</td>`);
+    expect(pickingSlipHtml).toContain(`<td class="qty">${quantity}</td>`);
     expect(pickingSlipHtml).toContain(orderDetail!.customerPhone);
 
     // === أزرار الاتصال وواتساب تعمل (روابط صحيحة برقم الزبون) ===

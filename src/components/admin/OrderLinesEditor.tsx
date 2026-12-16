@@ -1,9 +1,10 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useRef, useState } from "react";
 import { formatMad } from "@/lib/format";
 import { searchProductsAction } from "@/app/admin/(protected)/orders/actions";
 import type { ProductSearchResult } from "@/lib/queries/adminProductSearch";
+import type { CreateOrderFieldError } from "@/lib/orders/types";
 
 /**
  * محرّر سطور الطلب — مشترك بين إنشاء طلب يدوي وتعديل طلب قائم، لأن العمل
@@ -30,6 +31,10 @@ export type EditableLine = {
   reservedQuantity: number;
 };
 
+const SEARCH_DEBOUNCE_MS = 300;
+const SEARCH_OFFLINE_MESSAGE =
+  "تعذّر الاتصال بالخادم أثناء البحث (الإنترنت أو الخادم). المنتجات والمعلومات اللي دخلتي باقية — عاود المحاولة.";
+
 function Money({ value, muted }: { value: number; muted?: boolean }) {
   return (
     <span className={`tabular-nums ${muted ? "text-neutral-500" : "font-semibold text-neutral-800"}`}>
@@ -45,34 +50,97 @@ export function OrderLinesEditor({
   // صفحة تفاصيل الطلب تحمل أصلاً نموذجاً مستقلاً للتوصيل وحده. تسمية
   // مختلفة هنا تمنع أن يبدو الحقلان نفس الشيء مرتين على الشاشة نفسها.
   deliveryFeeLabel = "مصاريف التوصيل",
+  onChange,
+  lineErrors,
 }: {
   initialLines: EditableLine[];
   initialDeliveryFee: number;
   disabled?: boolean;
   deliveryFeeLabel?: string;
+  /** يُبلَّغ به الأب عند كل تغيير (لحفظ مسودّة الطلب اليدوي). اختياري. */
+  onChange?: (lines: EditableLine[], deliveryFee: number) => void;
+  /**
+   * سبب رفض كل سطر في آخر محاولة حفظ (productId ← الرسالة). السطر المعني
+   * يُعلَّم بالأحمر حتى يُعدَّل أو يُحذف. اختياري.
+   */
+  lineErrors?: Record<number, string>;
 }) {
   const [lines, setLines] = useState<EditableLine[]>(initialLines);
+  // السطور التي عُدِّلت بعد آخر رفض: لا يبقى عليها اللون الأحمر. تُصفَّر مع
+  // كل نتيجة حفظ جديدة (نمط «حالة مشتقة من prop»، بلا useEffect).
+  const [editedSinceError, setEditedSinceError] = useState<Set<number>>(() => new Set());
+  const [seenLineErrors, setSeenLineErrors] = useState(lineErrors);
+  if (seenLineErrors !== lineErrors) {
+    setSeenLineErrors(lineErrors);
+    setEditedSinceError(new Set());
+  }
+  const markEdited = (productId: number) =>
+    setEditedSinceError((current) => (current.has(productId) ? current : new Set(current).add(productId)));
   const [deliveryFee, setDeliveryFee] = useState(initialDeliveryFee);
   const [term, setTerm] = useState("");
   const [results, setResults] = useState<ProductSearchResult[]>([]);
   const [searchError, setSearchError] = useState<string | null>(null);
-  const [isSearching, startSearch] = useTransition();
+  const [isSearching, setIsSearching] = useState(false);
+  // مُتحكَّم فيه: React 19 يُعيد ضبط الحقول غير المتحكَّم فيها بعد كل إرسال
+  // نموذج، فكان الإقرار يُمحى بعد حفظ فاشل ويُرفض الحفظ التالي بلا سبب ظاهر.
+  const [acknowledgedBelowCost, setAcknowledgedBelowCost] = useState(false);
 
-  function runSearch(value: string) {
-    setTerm(value);
+  useEffect(() => {
+    onChange?.(lines, deliveryFee);
+  }, [lines, deliveryFee, onChange]);
+
+  // ## البحث لا يُسقط الصفحة أبداً
+  //
+  // كان كل حرف يُطلق إجراء خادم داخل startTransition بلا معالجة أخطاء:
+  // أيّ فشل واحد (انقطاع الإنترنت لحظة، مهلة قاعدة بيانات، جواب 500)
+  // يُرمى داخل الانتقال فيصعد إلى حدّ الخطأ الجذري — «This page couldn't
+  // load» — وتضيع كل بيانات الطلبية. الآن:
+  //   1. انتظار 300ms بعد آخر حرف (طلب واحد للكلمة بدل طلب لكل حرف).
+  //   2. رقم تسلسلي: جوابٌ قديم يصل متأخّراً لا يكتب فوق نتيجة أحدث.
+  //   3. try/catch: الفشل رسالة صغيرة تحت الخانة مع «عاود»، والسطور باقية.
+  const searchSeq = useRef(0);
+  const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (searchTimer.current) clearTimeout(searchTimer.current);
+      searchSeq.current += 1;
+    },
+    []
+  );
+
+  async function doSearch(query: string) {
+    const id = ++searchSeq.current;
+    setIsSearching(true);
     setSearchError(null);
-    if (value.trim().length < 2) {
-      setResults([]);
-      return;
-    }
-    startSearch(async () => {
-      const response = await searchProductsAction(value);
+    try {
+      const response = await searchProductsAction(query);
+      if (id !== searchSeq.current) return;
       if (response.ok) setResults(response.results);
       else {
         setResults([]);
         setSearchError(response.error);
       }
-    });
+    } catch {
+      if (id !== searchSeq.current) return;
+      setResults([]);
+      setSearchError(SEARCH_OFFLINE_MESSAGE);
+    } finally {
+      if (id === searchSeq.current) setIsSearching(false);
+    }
+  }
+
+  function runSearch(value: string) {
+    setTerm(value);
+    setSearchError(null);
+    if (searchTimer.current) clearTimeout(searchTimer.current);
+    const query = value.trim();
+    if (query.length < 2) {
+      searchSeq.current += 1;
+      setIsSearching(false);
+      setResults([]);
+      return;
+    }
+    searchTimer.current = setTimeout(() => void doSearch(query), SEARCH_DEBOUNCE_MS);
   }
 
   function addProduct(product: ProductSearchResult) {
@@ -101,10 +169,12 @@ export function OrderLinesEditor({
     setResults([]);
   }
 
-  const patch = (productId: number, changes: Partial<EditableLine>) =>
+  const patch = (productId: number, changes: Partial<EditableLine>) => {
+    markEdited(productId);
     setLines((current) =>
       current.map((line) => (line.productId === productId ? { ...line, ...changes } : line))
     );
+  };
 
   const remove = (productId: number) =>
     setLines((current) => current.filter((line) => line.productId !== productId));
@@ -143,7 +213,20 @@ export function OrderLinesEditor({
           className="min-h-11 w-full rounded-lg border border-neutral-300 px-3 text-sm disabled:bg-neutral-100"
         />
         {isSearching && <p className="mt-1 text-[11px] text-neutral-500">جارٍ البحث…</p>}
-        {searchError && <p className="mt-1 text-[11px] text-red-600">{searchError}</p>}
+        {searchError && (
+          <p className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-red-600">
+            <span>{searchError}</span>
+            {term.trim().length >= 2 && (
+              <button
+                type="button"
+                onClick={() => void doSearch(term.trim())}
+                className="rounded-full border border-red-300 px-2 py-0.5 font-semibold"
+              >
+                عاود البحث
+              </button>
+            )}
+          </p>
+        )}
         {results.length > 0 && (
           <ul className="mt-2 max-h-64 overflow-y-auto rounded-lg border border-neutral-200 bg-white">
             {results.map((product) => (
@@ -193,8 +276,16 @@ export function OrderLinesEditor({
             // لأن تخفيض الكمية يُرجع الفرق قبل أن يُحجز الجديد.
             const available = line.stockQuantity + line.reservedQuantity;
             const overStock = line.quantity > available;
+            const lineError = editedSinceError.has(line.productId) ? undefined : lineErrors?.[line.productId];
             return (
-              <li key={line.productId} className="rounded-lg border border-neutral-200 bg-white p-3">
+              <li
+                key={line.productId}
+                id={`order-line-${line.productId}`}
+                data-line-error={lineError ? "true" : undefined}
+                className={`rounded-lg p-3 ${
+                  lineError ? "border-2 border-red-500 bg-red-50" : "border border-neutral-200 bg-white"
+                }`}
+              >
                 <input type="hidden" name="productId" value={line.productId} />
                 <input type="hidden" name="quantity" value={line.quantity} />
                 <input type="hidden" name="unitPrice" value={line.unitPrice} />
@@ -215,6 +306,11 @@ export function OrderLinesEditor({
                     حذف
                   </button>
                 </div>
+                {lineError && (
+                  <p role="alert" className="mt-2 rounded-md bg-red-100 px-2 py-1.5 text-xs font-semibold text-red-800">
+                    ⛔ {lineError}
+                  </p>
+                )}
 
                 <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
                   <label className="text-[11px] text-neutral-600">
@@ -348,6 +444,8 @@ export function OrderLinesEditor({
               <input
                 type="checkbox"
                 name="acknowledgeBelowCost"
+                checked={acknowledgedBelowCost}
+                onChange={(event) => setAcknowledgedBelowCost(event.target.checked)}
                 disabled={disabled}
                 className="mt-0.5 h-4 w-4 shrink-0 accent-red-600"
               />
@@ -369,6 +467,65 @@ export function OrderLinesEditor({
           التوصيل هنا ما يدفعه الزبون، لا ما يكلّفنا — لذلك لا يدخل الربح.
         </p>
       </div>
+    </div>
+  );
+}
+
+/** أخطاء السطور من نتيجة الحفظ (`item:<productId>:…`) ← productId → الرسالة. */
+export function lineErrorsFrom(fieldErrors: CreateOrderFieldError[] | undefined): Record<number, string> | undefined {
+  if (!fieldErrors) return undefined;
+  const byProduct: Record<number, string> = {};
+  for (const error of fieldErrors) {
+    const match = /^item:(\d+):/.exec(error.field);
+    if (match && !(Number(match[1]) in byProduct)) byProduct[Number(match[1])] = error.message;
+  }
+  return Object.keys(byProduct).length > 0 ? byProduct : undefined;
+}
+
+/**
+ * رسالة رفض الحفظ أسفل النموذج. إن كان السبب منتجات بعينها: تُذكر كلها
+ * بأسمائها وأسبابها، مع زر ينقل إلى أول منتج معلَّم بالأحمر.
+ */
+export function SaveErrorBanner({
+  error,
+  lineErrors,
+  className = "",
+}: {
+  error: string;
+  lineErrors: Record<number, string> | undefined;
+  className?: string;
+}) {
+  const entries = lineErrors ? Object.entries(lineErrors) : [];
+  const goToFirst = () => {
+    const first = document.querySelector('[data-line-error="true"]') ?? (entries[0] && document.getElementById(`order-line-${entries[0][0]}`));
+    first?.scrollIntoView({ behavior: "smooth", block: "center" });
+  };
+  return (
+    <div role="alert" className={`rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-700 ${className}`}>
+      {entries.length > 1 ? (
+        <>
+          <p className="font-semibold">{entries.length} منتجات تمنع حفظ الطلب — معلَّمة بالأحمر في قائمة المنتجات:</p>
+          <ul className="mt-1 list-inside list-disc space-y-0.5 text-xs">
+            {entries.map(([productId, message]) => (
+              <li key={productId}>{message}</li>
+            ))}
+          </ul>
+        </>
+      ) : (
+        <p className="font-semibold">{error}</p>
+      )}
+      {entries.length > 0 && (
+        <>
+          <p className="mt-1 text-[11px]">كل المعلومات التي أدخلتها باقية. صحّح المنتج المعلَّم ثم احفظ من جديد.</p>
+          <button
+            type="button"
+            onClick={goToFirst}
+            className="mt-2 min-h-9 rounded-full border border-red-400 bg-white px-4 text-xs font-semibold text-red-700"
+          >
+            الانتقال إلى المنتج المعني
+          </button>
+        </>
+      )}
     </div>
   );
 }

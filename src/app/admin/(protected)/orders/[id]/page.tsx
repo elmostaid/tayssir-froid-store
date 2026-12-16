@@ -1,6 +1,5 @@
-import { displayCustomerAddress } from "@/lib/orders/customerAddress";
 import { describeTouch } from "@/lib/attribution/types";
-import Link from "next/link";
+import Link from "@/components/Link";
 import { notFound, redirect } from "next/navigation";
 import { getAdminUser, isOwnerAdmin } from "@/lib/auth/requireAdmin";
 import { getEditableOrderLines } from "@/lib/queries/adminProductSearch";
@@ -19,10 +18,18 @@ import { OrderStatusForm } from "@/components/admin/OrderStatusForm";
 import { OrderNoteForm } from "@/components/admin/OrderNoteForm";
 import { DeliveryFeeForm } from "@/components/admin/DeliveryFeeForm";
 import { ActualDeliveryCostForm } from "@/components/admin/ActualDeliveryCostForm";
+import { CartonCountForm } from "@/components/admin/CartonCountForm";
 import { CopyBonButton } from "@/components/admin/CopyBonButton";
-import { DeleteOrderButton } from "@/components/admin/DeleteOrderButton";
+import { FreshPdfLink } from "@/components/admin/FreshPdfLink";
+import { UnarchiveOrderButton } from "@/components/admin/UnarchiveOrderButton";
+import { CANCELLATION_REASON_LABELS, type CancellationReason } from "@/lib/orders/orderStatus";
 import { RetryPurchaseButton } from "@/components/admin/RetryPurchaseButton";
 import { CopyDeliveryInfoButton } from "@/components/admin/CopyDeliveryInfoButton";
+import { CustomerInfoCard } from "@/components/admin/CustomerInfoCard";
+import { BonNoteCard } from "@/components/admin/BonNoteCard";
+import { OrderProfitPanel } from "@/components/admin/OrderProfitPanel";
+import { CarrierSettlementNote } from "@/components/admin/settlements/CarrierSettlementNote";
+import { getOrderSettlement } from "@/lib/settlements/settlementStore";
 import { buildCustomerWhatsAppLink } from "@/lib/whatsapp";
 import { toInternationalDigits } from "@/lib/phone";
 import { getSettings, FALLBACK_SETTINGS } from "@/lib/queries/settings";
@@ -44,12 +51,16 @@ export default async function AdminOrderDetailPage({ params }: Props) {
   if (!order) notFound();
 
   const owner = isOwnerAdmin(admin);
-  const [items, history, settings, editableLines] = await Promise.all([
+  const [items, history, settings, editableLines, carrierSettlement] = await Promise.all([
     getAdminOrderItems(orderId),
     getAdminOrderStatusHistory(orderId),
     safeQuery(() => getSettings(), FALLBACK_SETTINGS, "adminOrderDetail.getSettings"),
     // ثمن الشراء داخل هذه السطور سرّي، فلا نجلبها أصلاً لغير Owner/Admin.
     owner ? getEditableOrderLines(orderId) : Promise.resolve([]),
+    // تسوية شركة التوصيل (إن وُجدت). safeQuery: غياب جداول التسويات لا يكسر صفحة الطلب.
+    owner
+      ? safeQuery(() => getOrderSettlement(orderId), null, "adminOrderDetail.getOrderSettlement")
+      : Promise.resolve(null),
   ]);
 
   const needsReviewItems = items.filter((item) => item.lineStatus !== "reserved");
@@ -60,9 +71,25 @@ export default async function AdminOrderDetailPage({ params }: Props) {
 
   return (
     <div>
-      <Link href="/admin/orders" className="text-xs text-neutral-500 hover:underline">
-        ← الرجوع إلى الطلبات
+      <Link href={order.archivedAt ? "/admin/orders/archived" : "/admin/orders"} className="text-xs text-neutral-500 hover:underline">
+        {order.archivedAt ? "← الرجوع إلى الأرشيف" : "← الرجوع إلى الطلبات"}
       </Link>
+
+      {order.archivedAt && (
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-neutral-300 bg-neutral-50 p-3">
+          <div className="text-sm text-neutral-700">
+            <p className="font-semibold">طلبية مؤرشفة</p>
+            <p className="text-xs text-neutral-500">
+              أُرشفت {new Date(order.archivedAt).toLocaleString("ar-MA")}
+              {order.archivedBy ? ` (${order.archivedBy})` : ""}
+              {order.cancellationReason
+                ? ` · سبب الإلغاء: ${CANCELLATION_REASON_LABELS[order.cancellationReason as CancellationReason] ?? order.cancellationReason}`
+                : ""}
+            </p>
+          </div>
+          {owner && <UnarchiveOrderButton orderId={order.id} />}
+        </div>
+      )}
 
       <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
@@ -100,14 +127,18 @@ export default async function AdminOrderDetailPage({ params }: Props) {
             اتصال بالزبون
           </a>
           <CopyBonButton order={order} items={items} />
-          <a
+          <FreshPdfLink
             href={`/admin/orders/${order.id}/picking-slip.pdf`}
-            target="_blank"
-            rel="noopener noreferrer"
             className="rounded-lg border border-brand-turquoise bg-brand-turquoise-tint px-3 py-2 text-xs font-semibold text-brand-turquoise-dark"
           >
             تحميل / طباعة البون PDF
-          </a>
+          </FreshPdfLink>
+          <FreshPdfLink
+            href={`/admin/orders/${order.id}/picking-slip.pdf?copy=work`}
+            className="rounded-lg border border-neutral-300 px-3 py-2 text-xs font-semibold text-neutral-700"
+          >
+            بون التجهيز (داخلي) PDF
+          </FreshPdfLink>
           <CopyDeliveryInfoButton order={order} />
           <a
             href={`/order/${order.publicReference}`}
@@ -120,39 +151,18 @@ export default async function AdminOrderDetailPage({ params }: Props) {
         </div>
       </div>
 
-      <div className="mt-4 rounded-xl border border-neutral-200 bg-white p-4">
-        <h2 className="text-sm font-semibold text-neutral-800">بيانات الزبون</h2>
-        <dl className="mt-2 grid grid-cols-2 gap-2 text-sm">
-          <div>
-            <dt className="text-neutral-500">الاسم</dt>
-            <dd className="font-medium text-neutral-800">{order.customerName}</dd>
-          </div>
-          <div>
-            <dt className="text-neutral-500">الهاتف</dt>
-            <dd dir="ltr" className="font-medium text-neutral-800">{order.customerPhone}</dd>
-          </div>
-          <div>
-            <dt className="text-neutral-500">المدينة</dt>
-            <dd className="font-medium text-neutral-800">{order.customerCity}</dd>
-          </div>
-          <div>
-            <dt className="text-neutral-500">التاريخ والساعة</dt>
-            <dd className="font-medium text-neutral-800">
-              {new Date(order.createdAt).toLocaleString("ar-MA")}
-            </dd>
-          </div>
-          <div className="col-span-2">
-            <dt className="text-neutral-500">العنوان</dt>
-            <dd className="font-medium text-neutral-800">{displayCustomerAddress(order.customerAddress)}</dd>
-          </div>
-          {order.customerNotes && (
-            <div className="col-span-2">
-              <dt className="text-neutral-500">ملاحظة الزبون</dt>
-              <dd className="font-medium text-neutral-800">{order.customerNotes}</dd>
-            </div>
-          )}
-        </dl>
-      </div>
+      <CustomerInfoCard
+        orderId={order.id}
+        customerName={order.customerName}
+        customerPhone={order.customerPhone}
+        customerCity={order.customerCity}
+        customerAddress={order.customerAddress}
+        createdAt={new Date(order.createdAt).toISOString()}
+      />
+
+      {/* ملاحظة البون (customer_notes) — كانت كتبان داخل بطاقة الزبون، دابا
+          عندها بطاقتها مع زر التعديل، باش ما تتعاودش جوج مرات. */}
+      <BonNoteCard orderId={order.id} note={order.customerNotes} />
 
       {/* من أين جاء هذا الزبون. يظهر فقط حين يكون معروفاً: طلبات ما قبل
           تفعيل النسب وطلبات واتساب لا تحمل مصدراً، ولا نخترع لها واحداً. */}
@@ -189,11 +199,43 @@ export default async function AdminOrderDetailPage({ params }: Props) {
         </div>
       )}
 
-      {/* تسليم البيعة إلى Meta — يظهر لطلبات الموقع وحدها، لأنها وحدها
-          تُرسِل Purchase. فشل التسليم صامت بطبعه: لا الزبون يراه ولا
-          المدير، ولا يظهر إلا كنقص في تقارير الحملة بعد أيام. */}
-      {order.source === "website" &&
-        (order.metaPurchaseAcceptedAt || order.metaPurchaseError) && (
+      {/* المصدر والموافقة وتسليم البيعة إلى Meta — لكل القنوات. فشل التسليم
+          صامت بطبعه: لا الزبون يراه ولا المدير، ولا يظهر إلا كنقص في تقارير
+          الحملة بعد أيام. والموافقة تُعرض لأنها سبب «لم تُرسَل» الأكثر شيوعاً
+          بعد اليوم، ولا يجوز أن يُقرأ غيابها عطلاً. */}
+      <div className="mt-4 rounded-xl border border-neutral-200 bg-white p-4 text-sm">
+        <h2 className="text-sm font-semibold text-neutral-800">القياس</h2>
+        <dl className="mt-2 grid gap-1 text-xs text-neutral-700">
+          <div>
+            <dt className="inline font-semibold">مرجع الزيارة: </dt>
+            <dd className="inline" dir="ltr">{order.originReference ?? "—"}</dd>
+          </div>
+          <div>
+            <dt className="inline font-semibold">موافقة المشاركة مع Meta: </dt>
+            <dd className="inline">
+              {order.adConsent === "granted"
+                ? `نعم (${order.adConsentSource === "admin_declared" ? "صرّح بها المدير" : order.adConsentSource === "inherited" ? "من زيارة الموقع" : "شريط الموقع"})`
+                : order.adConsent === "denied"
+                  ? "رفض"
+                  : "غير معروفة — لا يُرسَل شيء"}
+            </dd>
+          </div>
+          {order.metaPurchaseActionSource && (
+            <div>
+              <dt className="inline font-semibold">أُرسلت كـ: </dt>
+              <dd className="inline" dir="ltr">{order.metaPurchaseActionSource}</dd>
+            </div>
+          )}
+        </dl>
+        {order.status === "cancelled" && order.metaPurchaseAcceptedAt && (
+          <p className="mt-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+            ⚠ أُلغيت هذه الطلبية بعد أن قبلت Meta بيعتها. Meta لا تتيح سحب حدث شراء، فهي
+            تبقى في تقاريرها — احسبها عند مقارنة أرقام Meta بالمبيعات الفعلية.
+          </p>
+        )}
+      </div>
+
+      {(order.metaPurchaseAcceptedAt || order.metaPurchaseError) && (
           <div className="mt-4 rounded-xl border border-neutral-200 bg-white p-4">
             <h2 className="text-sm font-semibold text-neutral-800">تسليم البيعة إلى Meta</h2>
             {order.metaPurchaseAcceptedAt ? (
@@ -299,6 +341,13 @@ export default async function AdminOrderDetailPage({ params }: Props) {
           </div>
         )}
 
+        {/* عدد الكرطونات: اختياري، يُعرف بعد التغليف — للخدامة والمالك معاً. */}
+        {!editLockedReason && (
+          <div className="mt-4 border-t border-neutral-200 pt-4">
+            <CartonCountForm orderId={order.id} current={order.cartonCount} />
+          </div>
+        )}
+
         {/* تعديل مصاريف التوصيل مقصور على Owner/Admin — ليس ضمن قائمة
             صلاحيات Staff الصريحة (عرض/طباعة/تغيير حالة فقط)، وهو حقل مالي. */}
         {isOwnerAdmin(admin) && (
@@ -314,6 +363,27 @@ export default async function AdminOrderDetailPage({ params }: Props) {
           </div>
         )}
       </div>
+
+      {/* ربح الطلبية — بعد المنتجات ومصاريف التوصيل مباشرةً، لأن الرقمين
+          اللذين يغذّيانه يُقرآن ويُعدَّلان فوقه. مقصور على Owner/Admin: ثمن
+          الشراء حقل سرّي ليس ضمن صلاحيات Staff. ويظهر في كل الحالات بلا
+          استثناء — الملغاة والراجعة تُعرَض موسومةً «لم تقع البيعة» بدل أن
+          يختفي ربحها المرجعي أو يُصفَّر. */}
+      {owner && (
+        <OrderProfitPanel
+          status={order.status}
+          lines={items.map((item) => ({
+            quantity: item.quantity,
+            unitPrice: item.unitPriceSnapshot,
+            purchasePriceSnapshot: item.purchasePriceSnapshot,
+            currentPurchasePrice: item.currentPurchasePrice,
+            lineStatus: item.lineStatus,
+          }))}
+          deliveryFee={order.deliveryFee}
+          actualDeliveryCost={order.actualDeliveryCost}
+        />
+      )}
+      {owner && carrierSettlement && <CarrierSettlementNote settlement={carrierSettlement} />}
 
       {owner && (
         <div className="mt-4 rounded-xl border border-neutral-200 bg-white p-4">
@@ -334,7 +404,11 @@ export default async function AdminOrderDetailPage({ params }: Props) {
       <div className="mt-4 rounded-xl border border-neutral-200 bg-white p-4">
         <h2 className="text-sm font-semibold text-neutral-800">حالة الطلب</h2>
         <div className="mt-2">
-          <OrderStatusForm orderId={order.id} currentStatus={order.status} />
+          {order.archivedAt ? (
+            <p className="text-xs text-neutral-500">الطلبية مؤرشفة — أخرجها من الأرشيف قبل أي تغيير في حالتها.</p>
+          ) : (
+            <OrderStatusForm orderId={order.id} currentStatus={order.status} />
+          )}
         </div>
 
         <h3 className="mt-4 text-xs font-semibold text-neutral-600">سجل الحالات</h3>
@@ -357,25 +431,6 @@ export default async function AdminOrderDetailPage({ params }: Props) {
         </div>
       </div>
 
-      {/* حذف نهائي — إجراء استثنائي، لا طريقة الإلغاء اليومية.
-          لا يظهر إلا على طلب منتهٍ (ملغى أو راجع): الإلغاء هو ما يُرجع المخزون
-          ويُسجّل السبب ويحفظ السطور والتاريخ والإسناد. وبلا هذا الشرط كان
-          الحذف صار مسار الإلغاء الفعلي — 38 طلباً محذوفاً مقابل طلب واحد
-          أُلغي بالطريقة الصحيحة. الشرطان (Owner + ملغى) يُفحصان من جديد
-          داخل deleteOrder نفسه. */}
-      {isOwnerAdmin(admin) && (order.status === "cancelled" || order.status === "returned") && (
-        <div className="mt-4 rounded-xl border border-red-200 bg-white p-4">
-          <h2 className="text-sm font-semibold text-red-700">حذف الطلب نهائياً</h2>
-          <p className="mt-1 text-xs leading-relaxed text-neutral-600">
-            يمحو الطلب وسطوره وسجل حالاته نهائياً، ولا يمكن التراجع. المخزون
-            رُجِّع عند الإلغاء فلا يُرجَّع مرتين. تبقى لقطة الطلب وسبب الحذف
-            في سجل الحذف وحده — فلا تحذف إلا ما لا تحتاج الإجابة عنه لاحقاً.
-          </p>
-          <div className="mt-3">
-            <DeleteOrderButton orderId={order.id} orderNumber={order.orderNumber} />
-          </div>
-        </div>
-      )}
     </div>
   );
 }

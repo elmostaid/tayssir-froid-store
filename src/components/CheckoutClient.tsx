@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import Link from "next/link";
+import Link from "@/components/Link";
 import { useCart } from "@/components/CartProvider";
 import { formatMad } from "@/lib/format";
 import { cartItemKey } from "@/lib/cart/cartMath";
@@ -544,6 +544,14 @@ export function CheckoutClient({
         >
           {isSubmitting ? "جارٍ الإرسال…" : "إرسال الطلب عبر واتساب"}
         </button>
+        {/* إخبار قبل الجمع (المادة 5 من القانون 09-08): ما نستعمله ولماذا. */}
+        <p className="text-[11px] leading-5 text-neutral-500">
+          نستعمل معلوماتك لتنفيذ طلبيتك وتوصيلها. وعند تأكيدها نُبلّغ Meta بالبيعة (القيمة والمنتجات
+          والهاتف مُشفَّراً) لقياس إعلاناتنا، ويمكنك الاعتراض عبر واتساب.{" "}
+          <Link href="/privacy" className="underline">
+            سياسة الخصوصية
+          </Link>
+        </p>
       </form>
 
       {/* مخرج لمن وصل إلى هنا ولن يُكمل النموذج.

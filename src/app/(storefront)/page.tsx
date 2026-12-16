@@ -1,5 +1,4 @@
-import Image from "next/image";
-import Link from "next/link";
+import Link from "@/components/Link";
 import {
   getCategoryCoverImages,
   getFeaturedProducts,
@@ -9,8 +8,9 @@ import {
   getProducts,
   getProductsBySkus,
 } from "@/lib/queries/catalog";
-import { getSettings, FALLBACK_SETTINGS } from "@/lib/queries/settings";
+import { getSettings, getFeaturedDisplayImages, FALLBACK_SETTINGS } from "@/lib/queries/settings";
 import { ProductCard } from "@/components/ProductCard";
+import { ProductImage } from "@/components/ProductImage";
 import { CategoryIcon } from "@/components/CategoryIcon";
 import { HowToOrder } from "@/components/HowToOrder";
 import { LoadMoreProducts } from "@/components/LoadMoreProducts";
@@ -18,7 +18,7 @@ import { getCategoryImage } from "@/lib/categoryImages";
 import { DELIVERY_AVAILABILITY } from "@/lib/delivery";
 import { resolveProductImageUrls } from "@/lib/storage/resolveProductImageUrl";
 import { TOP_DEMAND_SKUS } from "@/lib/catalog/topDemand";
-import { buildWhatsAppLink } from "@/lib/whatsapp";
+import { WhatsAppInquiryLink } from "@/components/WhatsAppInquiryLink";
 import { safeQuery } from "@/lib/safeQuery";
 
 // تُعرض هذه الصفحة ديناميكياً عند كل طلب (وليس عند البناء) لأن بيانات
@@ -96,6 +96,7 @@ export default async function HomePage() {
     categoryCovers,
     products,
     featured,
+    featuredDisplayImages,
     measuredTopDemand,
     variantProductIds,
     settings,
@@ -109,6 +110,8 @@ export default async function HomePage() {
     safeQuery(() => getProducts({ limit: HOME_PAGE_SIZE + 1 }), [], "home.getProducts"),
     // «الأكثر طلباً» — اختيار صاحب المتجر أولاً، والقياس احتياطاً.
     safeQuery(() => getFeaturedProducts(), [], "home.getFeaturedProducts"),
+    // صور العرض الخاصة بـ«الأكثر طلباً» — عطلها يُرجع صور المنتجات، لا صفحة ساقطة.
+    safeQuery(() => getFeaturedDisplayImages(), {}, "home.getFeaturedDisplayImages"),
     safeQuery(() => getProductsBySkus([...TOP_DEMAND_SKUS]), [], "home.getTopDemand"),
     safeQuery(() => getProductIdsWithVariants(), new Set<number>(), "home.getProductIdsWithVariants"),
     safeQuery(() => getSettings(), FALLBACK_SETTINGS, "home.getSettings"),
@@ -140,10 +143,7 @@ export default async function HomePage() {
   // رسالة استفسار خالصة. كانت «أريد الاطلاع على منتجاتكم **بالجملة**» —
   // وهي تُناقض ما صارت الصفحة تقوله، وتضع في فم زائرٍ يبحث عن قطعة واحدة
   // كلمةً لا تعنيه. الرقم نفسه لم يتغيّر (من الإعدادات كما كان).
-  const whatsappLink = buildWhatsAppLink(
-    settings.whatsappNumber,
-    "مرحباً، عندي استفسار بخصوص منتجاتكم."
-  );
+  const inquiryMessage = "مرحباً، عندي استفسار بخصوص منتجاتكم.";
   const trustPoints = buildTrustPoints();
 
   return (
@@ -192,14 +192,14 @@ export default async function HomePage() {
             نفس القاعدة المطبَّقة في الترويسة: البرتقالي للشراء، والأخضر
             الخفيف للسؤال.
           */}
-          <a
-            href={whatsappLink}
-            target="_blank"
-            rel="noopener noreferrer"
+          <WhatsAppInquiryLink
+            whatsappNumber={settings.whatsappNumber}
+            message={inquiryMessage}
+            kind="general"
             className="flex min-h-11 items-center justify-center gap-2 rounded-full border border-whatsapp bg-white px-5 py-2.5 text-sm font-semibold text-whatsapp-dark transition-colors hover:bg-whatsapp hover:text-white"
           >
             استفسار عبر واتساب
-          </a>
+          </WhatsAppInquiryLink>
         </div>
       </section>
 
@@ -222,6 +222,8 @@ export default async function HomePage() {
                 key={product.id}
                 product={product}
                 imageUrl={product.primary_image_path}
+                // فقط حين القائمة يدوية: القائمة المقاسة الاحتياطية لا صور عرض لها.
+                displayImageUrl={featured.length > 0 ? featuredDisplayImages[String(product.id)]?.path ?? null : null}
                 hasVariants={variantProductIds.has(product.id)}
                 whatsappNumber={settings.whatsappNumber}
                 // أول صفّ فقط: هو ما يقع فوق الطيّة على الهاتف.
@@ -267,18 +269,20 @@ export default async function HomePage() {
                       // الصورة نفسها تحتوي على اسم التصنيف مطبوعاً فأسفلها
                       // (مصمَّمة هكذا مسبقاً) — لا نكرّر الاسم فنص HTML فوقها
                       // تفادياً للتكرار البصري، ونكتفي بعدد المنتجات تحتها.
-                      <Image
-                        src={imageSrc}
+                      <ProductImage
+                        // مفتاح المانيفست: مسار الصورة المصمَّمة بلا الشرطة
+                        // الأولى (كما يقرأها المولِّد من public/)، أو مسار
+                        // صورة المنتج حين يكون الغلاف من منتجات التصنيف.
+                        storagePath={brandedSrc ? brandedSrc.replace(/^\//, "") : coverPath!}
+                        resolvedSrc={imageSrc}
                         alt={category.name_ar}
-                        fill
                         sizes="(max-width: 640px) 50vw, (max-width: 1152px) 33vw, 280px"
-                        className="object-contain object-center p-2"
+                        className="absolute inset-0 h-full w-full object-contain object-center p-2"
                         // التصنيفات نزلت تحت قسم «الأكثر طلباً»، فلا تظهر
                         // منها بطاقة فوق الطيّة أصلاً. حجزها بـpriority كان
                         // سيُنزِّل ثلاث عشرة صورة بأولوية قصوى قبل JavaScript
                         // نفسه — وهو ما كان يؤخّر أول عرض وأول حدث Meta على
-                        // الشبكات الضعيفة.
-                        loading="lazy"
+                        // الشبكات الضعيفة. (الكسل افتراضي فـProductImage.)
                       />
                     ) : (
                       <span className="flex h-full w-full flex-col items-center justify-center gap-2 p-4">

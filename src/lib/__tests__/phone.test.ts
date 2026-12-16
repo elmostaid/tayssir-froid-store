@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { isValidMoroccanPhone, toInternationalDigits } from "@/lib/phone";
+import { isValidMoroccanPhone, toInternationalDigits, toLocalMoroccanPhone } from "@/lib/phone";
 
 describe("isValidMoroccanPhone", () => {
   test("يقبل صيغة محلية تبدأ بـ 0", () => {
@@ -44,4 +44,25 @@ describe("toInternationalDigits", () => {
   test("يتجاهل المسافات والشرطات قبل التحويل", () => {
     expect(toInternationalDigits("06 12 34 56 78")).toBe("212612345678");
   });
+});
+
+describe("toLocalMoroccanPhone (خانة الهاتف قبل واتساب)", () => {
+  test.each([
+    ["0612345678", "0612345678"],
+    ["06 12 34 56 78", "0612345678"],
+    ["06-12-34-56-78", "0612345678"],
+    ["+212612345678", "0612345678"],
+    ["00212 7 12 34 56 78", "0712345678"],
+    ["٠٦١٢٣٤٥٦٧٨", "0612345678"],
+    ["۰۵۲۲۱۲۳۴۵۶", "0522123456"],
+  ])("%s ← %s", (input, expected) => {
+    expect(toLocalMoroccanPhone(input)).toBe(expected);
+  });
+
+  test.each(["", "061234567", "06123456789", "0812345678", "+33612345678", "abc", "612345678"])(
+    "غالط: «%s»",
+    (input) => {
+      expect(toLocalMoroccanPhone(input)).toBeNull();
+    }
+  );
 });
