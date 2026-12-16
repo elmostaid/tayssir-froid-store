@@ -6,6 +6,7 @@ import {
   writeNewOrderLines,
 } from "@/lib/orders/orderLines";
 import { MANUAL_LINE_RULES, resolveOrderLines, type LineRequest } from "@/lib/orders/resolveLines";
+import { explainLineErrors } from "@/lib/orders/explainLineErrors";
 import { isManualOrderSource, ORDER_SOURCE_LABELS, type OrderSource } from "@/lib/orders/orderSource";
 import { MAX_DELIVERY_COST_MAD } from "@/lib/orders/deliveryCost";
 import { belowCostMessage, findBelowCostLines } from "@/lib/orders/belowCost";
@@ -177,7 +178,7 @@ export async function createManualOrder(input: ManualOrderInput): Promise<Manual
   if (structuralErrors.length > 0) return { ok: false, errors: structuralErrors };
 
   const { lines, errors } = await resolveOrderLines(input.items, MANUAL_LINE_RULES);
-  if (errors.length > 0) return { ok: false, errors };
+  if (errors.length > 0) return { ok: false, errors: await explainLineErrors(errors) };
   if (lines.length === 0) {
     return { ok: false, errors: [{ field: "items", message: "أضف منتجاً واحداً على الأقل." }] };
   }

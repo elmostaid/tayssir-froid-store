@@ -9,6 +9,7 @@ import {
   type OrderLine,
 } from "@/lib/orders/orderLines";
 import { MANUAL_LINE_RULES, resolveOrderLines, type LineRequest } from "@/lib/orders/resolveLines";
+import { explainLineErrors } from "@/lib/orders/explainLineErrors";
 import { belowCostMessage, findBelowCostLines } from "@/lib/orders/belowCost";
 import type { CreateOrderFieldError } from "@/lib/orders/types";
 import type { OrderStatus } from "@/lib/orders/orderStatus";
@@ -87,7 +88,7 @@ export async function updateOrderLines(
   }
 
   const { lines, errors } = await resolveOrderLines(input.items, MANUAL_LINE_RULES);
-  if (errors.length > 0) return { ok: false, errors };
+  if (errors.length > 0) return { ok: false, errors: await explainLineErrors(errors) };
 
   // نفس حارس الإنشاء: تعديل الثمن إلى ما دون التكلفة يستحقّ نفس الوقفة.
   if (!input.acknowledgeBelowCost) {

@@ -55,6 +55,13 @@ export const WEBSITE_LINE_RULES: ResolveLinesOptions = {
   rejectLinesInsteadOfFailing: true,
 };
 
+/**
+ * رسالة المنتج الغائب عن الكتالوج العام (مسودة، مؤرشف، قسم غير مفعّل، أو
+ * محذوف). موجَّهة للزبون في الموقع ولا تتغيّر؛ الطلب اليدوي يستبدلها برسالة
+ * تسمّي المنتج والسبب — انظر explainLineErrors.ts.
+ */
+export const UNAVAILABLE_PRODUCT_MESSAGE = "أحد المنتجات في سلتك لم يعد متوفراً. الرجاء إزالته من السلة.";
+
 export const MANUAL_LINE_RULES: ResolveLinesOptions = {
   allowPriceOverride: true,
   enforceQuantityRules: false,
@@ -160,7 +167,7 @@ export async function resolveOrderLines(
     if (!product) {
       errors.push({
         field: fieldKey,
-        message: "أحد المنتجات في سلتك لم يعد متوفراً. الرجاء إزالته من السلة.",
+        message: UNAVAILABLE_PRODUCT_MESSAGE,
       });
       continue;
     }

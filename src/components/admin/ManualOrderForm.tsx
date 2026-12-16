@@ -1,13 +1,13 @@
 "use client";
 
-import { useActionState, useCallback, useEffect, useRef, useState } from "react";
+import { useActionState, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { unstable_rethrow } from "next/navigation";
 import {
   createManualOrderAction,
   convertWhatsappLeadAction,
   type OrderEditState,
 } from "@/app/admin/(protected)/orders/actions";
-import { OrderLinesEditor } from "@/components/admin/OrderLinesEditor";
+import { lineErrorsFrom, OrderLinesEditor, SaveErrorBanner } from "@/components/admin/OrderLinesEditor";
 import { MANUAL_ORDER_SOURCES, ORDER_SOURCE_LABELS } from "@/lib/orders/orderSource";
 import { ImportOrderPanel } from "@/components/admin/ImportOrderPanel";
 import type { EditableLine } from "@/components/admin/OrderLinesEditor";
@@ -147,6 +147,8 @@ export function ManualOrderForm({
     },
     initialState
   );
+  // المنتجات التي رفضها آخر حفظ، بأسبابها — تُعلَّم بالأحمر في المحرّر.
+  const lineErrors = useMemo(() => lineErrorsFrom(state.fieldErrors), [state.fieldErrors]);
   const [draft, setDraft] = useState<ImportedOrderDraft | null>(initialDraft ?? null);
   const [warnings, setWarnings] = useState<ImportIssue[]>([]);
 
@@ -418,6 +420,7 @@ export function ManualOrderForm({
             initialDeliveryFee={editorSeed.deliveryFee}
             disabled={pending}
             onChange={onLinesChange}
+            lineErrors={lineErrors}
           />
         </div>
 
@@ -451,11 +454,7 @@ export function ManualOrderForm({
         </div>
       </section>
 
-      {state.error && (
-        <p className="rounded-lg border border-red-300 bg-red-50 p-3 text-sm font-semibold text-red-700">
-          {state.error}
-        </p>
-      )}
+      {state.error && <SaveErrorBanner error={state.error} lineErrors={lineErrors} />}
 
       <div className="flex flex-wrap items-center gap-3">
         <button

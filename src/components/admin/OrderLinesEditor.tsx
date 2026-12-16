@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { formatMad } from "@/lib/format";
 import { searchProductsAction } from "@/app/admin/(protected)/orders/actions";
 import type { ProductSearchResult } from "@/lib/queries/adminProductSearch";
+import type { CreateOrderFieldError } from "@/lib/orders/types";
 
 /**
  * محرّر سطور الطلب — مشترك بين إنشاء طلب يدوي وتعديل طلب قائم، لأن العمل
@@ -50,6 +51,7 @@ export function OrderLinesEditor({
   // مختلفة هنا تمنع أن يبدو الحقلان نفس الشيء مرتين على الشاشة نفسها.
   deliveryFeeLabel = "مصاريف التوصيل",
   onChange,
+  lineErrors,
 }: {
   initialLines: EditableLine[];
   initialDeliveryFee: number;
@@ -57,8 +59,23 @@ export function OrderLinesEditor({
   deliveryFeeLabel?: string;
   /** يُبلَّغ به الأب عند كل تغيير (لحفظ مسودّة الطلب اليدوي). اختياري. */
   onChange?: (lines: EditableLine[], deliveryFee: number) => void;
+  /**
+   * سبب رفض كل سطر في آخر محاولة حفظ (productId ← الرسالة). السطر المعني
+   * يُعلَّم بالأحمر حتى يُعدَّل أو يُحذف. اختياري.
+   */
+  lineErrors?: Record<number, string>;
 }) {
   const [lines, setLines] = useState<EditableLine[]>(initialLines);
+  // السطور التي عُدِّلت بعد آخر رفض: لا يبقى عليها اللون الأحمر. تُصفَّر مع
+  // كل نتيجة حفظ جديدة (نمط «حالة مشتقة من prop»، بلا useEffect).
+  const [editedSinceError, setEditedSinceError] = useState<Set<number>>(() => new Set());
+  const [seenLineErrors, setSeenLineErrors] = useState(lineErrors);
+  if (seenLineErrors !== lineErrors) {
+    setSeenLineErrors(lineErrors);
+    setEditedSinceError(new Set());
+  }
+  const markEdited = (productId: number) =>
+    setEditedSinceError((current) => (current.has(productId) ? current : new Set(current).add(productId)));
   const [deliveryFee, setDeliveryFee] = useState(initialDeliveryFee);
   const [term, setTerm] = useState("");
   const [results, setResults] = useState<ProductSearchResult[]>([]);
@@ -152,10 +169,12 @@ export function OrderLinesEditor({
     setResults([]);
   }
 
-  const patch = (productId: number, changes: Partial<EditableLine>) =>
+  const patch = (productId: number, changes: Partial<EditableLine>) => {
+    markEdited(productId);
     setLines((current) =>
       current.map((line) => (line.productId === productId ? { ...line, ...changes } : line))
     );
+  };
 
   const remove = (productId: number) =>
     setLines((current) => current.filter((line) => line.productId !== productId));
@@ -257,8 +276,16 @@ export function OrderLinesEditor({
             // لأن تخفيض الكمية يُرجع الفرق قبل أن يُحجز الجديد.
             const available = line.stockQuantity + line.reservedQuantity;
             const overStock = line.quantity > available;
+            const lineError = editedSinceError.has(line.productId) ? undefined : lineErrors?.[line.productId];
             return (
-              <li key={line.productId} className="rounded-lg border border-neutral-200 bg-white p-3">
+              <li
+                key={line.productId}
+                id={`order-line-${line.productId}`}
+                data-line-error={lineError ? "true" : undefined}
+                className={`rounded-lg p-3 ${
+                  lineError ? "border-2 border-red-500 bg-red-50" : "border border-neutral-200 bg-white"
+                }`}
+              >
                 <input type="hidden" name="productId" value={line.productId} />
                 <input type="hidden" name="quantity" value={line.quantity} />
                 <input type="hidden" name="unitPrice" value={line.unitPrice} />
@@ -279,6 +306,11 @@ export function OrderLinesEditor({
                     حذف
                   </button>
                 </div>
+                {lineError && (
+                  <p role="alert" className="mt-2 rounded-md bg-red-100 px-2 py-1.5 text-xs font-semibold text-red-800">
+                    ⛔ {lineError}
+                  </p>
+                )}
 
                 <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
                   <label className="text-[11px] text-neutral-600">
@@ -435,6 +467,65 @@ export function OrderLinesEditor({
           التوصيل هنا ما يدفعه الزبون، لا ما يكلّفنا — لذلك لا يدخل الربح.
         </p>
       </div>
+    </div>
+  );
+}
+
+/** أخطاء السطور من نتيجة الحفظ (`item:<productId>:…`) ← productId → الرسالة. */
+export function lineErrorsFrom(fieldErrors: CreateOrderFieldError[] | undefined): Record<number, string> | undefined {
+  if (!fieldErrors) return undefined;
+  const byProduct: Record<number, string> = {};
+  for (const error of fieldErrors) {
+    const match = /^item:(\d+):/.exec(error.field);
+    if (match && !(Number(match[1]) in byProduct)) byProduct[Number(match[1])] = error.message;
+  }
+  return Object.keys(byProduct).length > 0 ? byProduct : undefined;
+}
+
+/**
+ * رسالة رفض الحفظ أسفل النموذج. إن كان السبب منتجات بعينها: تُذكر كلها
+ * بأسمائها وأسبابها، مع زر ينقل إلى أول منتج معلَّم بالأحمر.
+ */
+export function SaveErrorBanner({
+  error,
+  lineErrors,
+  className = "",
+}: {
+  error: string;
+  lineErrors: Record<number, string> | undefined;
+  className?: string;
+}) {
+  const entries = lineErrors ? Object.entries(lineErrors) : [];
+  const goToFirst = () => {
+    const first = document.querySelector('[data-line-error="true"]') ?? (entries[0] && document.getElementById(`order-line-${entries[0][0]}`));
+    first?.scrollIntoView({ behavior: "smooth", block: "center" });
+  };
+  return (
+    <div role="alert" className={`rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-700 ${className}`}>
+      {entries.length > 1 ? (
+        <>
+          <p className="font-semibold">{entries.length} منتجات تمنع حفظ الطلب — معلَّمة بالأحمر في قائمة المنتجات:</p>
+          <ul className="mt-1 list-inside list-disc space-y-0.5 text-xs">
+            {entries.map(([productId, message]) => (
+              <li key={productId}>{message}</li>
+            ))}
+          </ul>
+        </>
+      ) : (
+        <p className="font-semibold">{error}</p>
+      )}
+      {entries.length > 0 && (
+        <>
+          <p className="mt-1 text-[11px]">كل المعلومات التي أدخلتها باقية. صحّح المنتج المعلَّم ثم احفظ من جديد.</p>
+          <button
+            type="button"
+            onClick={goToFirst}
+            className="mt-2 min-h-9 rounded-full border border-red-400 bg-white px-4 text-xs font-semibold text-red-700"
+          >
+            الانتقال إلى المنتج المعني
+          </button>
+        </>
+      )}
     </div>
   );
 }

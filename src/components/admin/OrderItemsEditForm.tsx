@@ -1,9 +1,9 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useMemo, useState } from "react";
 import { unstable_rethrow } from "next/navigation";
 import { updateOrderLinesAction, type OrderEditState } from "@/app/admin/(protected)/orders/actions";
-import { OrderLinesEditor, type EditableLine } from "@/components/admin/OrderLinesEditor";
+import { lineErrorsFrom, OrderLinesEditor, SaveErrorBanner, type EditableLine } from "@/components/admin/OrderLinesEditor";
 
 const initialState: OrderEditState = { error: null };
 
@@ -40,6 +40,8 @@ export function OrderItemsEditForm({
     },
     initialState
   );
+  // المنتجات التي رفضها آخر حفظ، بأسبابها — تُعلَّم بالأحمر في المحرّر.
+  const lineErrors = useMemo(() => lineErrorsFrom(state.fieldErrors), [state.fieldErrors]);
 
   if (lockedReason) {
     return (
@@ -74,13 +76,10 @@ export function OrderItemsEditForm({
         initialDeliveryFee={deliveryFee}
         disabled={pending}
         deliveryFeeLabel="مصاريف التوصيل (تُحفَظ مع هذا التعديل)"
+        lineErrors={lineErrors}
       />
 
-      {state.error && (
-        <p className="mt-3 rounded-lg border border-red-300 bg-red-50 p-3 text-sm font-semibold text-red-700">
-          {state.error}
-        </p>
-      )}
+      {state.error && <SaveErrorBanner error={state.error} lineErrors={lineErrors} className="mt-3" />}
       {state.error === null && !pending && state.outOfStock && state.outOfStock.length > 0 && (
         <div
           role="status"
