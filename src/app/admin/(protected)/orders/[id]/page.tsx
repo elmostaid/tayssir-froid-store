@@ -34,8 +34,13 @@ import { buildCustomerWhatsAppLink } from "@/lib/whatsapp";
 import { toInternationalDigits } from "@/lib/phone";
 import { getSettings, FALLBACK_SETTINGS } from "@/lib/queries/settings";
 import { safeQuery } from "@/lib/safeQuery";
+import { OzonPanel } from "@/components/admin/ozon/OzonPanel";
 
 export const dynamic = "force-dynamic";
+
+// إنشاء طرود OzonExpress (إجراء خادم من هذه الصفحة) قد ينادي الـAPI عدة مرات:
+// ميزانية داخلية 30 ثانية + مهلة 8 ثوانٍ لكل نداء، فـ60 ثانية تكفي دائماً.
+export const maxDuration = 60;
 
 type Props = { params: Promise<{ id: string }> };
 
@@ -363,6 +368,9 @@ export default async function AdminOrderDetailPage({ params }: Props) {
           </div>
         )}
       </div>
+
+      {/* OzonExpress: لا يظهر إطلاقاً حين OZON_MODE=off (الافتراضي). */}
+      <OzonPanel orderId={order.id} owner={owner} />
 
       {/* ربح الطلبية — بعد المنتجات ومصاريف التوصيل مباشرةً، لأن الرقمين
           اللذين يغذّيانه يُقرآن ويُعدَّلان فوقه. مقصور على Owner/Admin: ثمن

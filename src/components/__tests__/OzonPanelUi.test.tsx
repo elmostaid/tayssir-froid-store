@@ -1,0 +1,153 @@
+import { afterEach, describe, expect, test, vi } from "vitest";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+
+vi.mock("@/app/admin/(protected)/orders/ozonActions", () => ({
+  createOzonShipmentAction: vi.fn(async () => ({ error: null, message: "ok", at: 1 })),
+  continueOzonShipmentAction: vi.fn(),
+  retryOzonFailedAction: vi.fn(),
+  refreshOzonTrackingAction: vi.fn(),
+  cancelOzonShipmentAction: vi.fn(),
+}));
+
+const { formatMad } = await import("@/lib/format");
+const { OzonCreateForm } = await import("@/components/admin/ozon/OzonCreateForm");
+const { OzonShipmentCard } = await import("@/components/admin/ozon/OzonShipmentCard");
+type Shipment = import("@/lib/ozon/shipments").Shipment;
+
+afterEach(cleanup);
+
+const CITIES = [
+  { id: 19, name: "Marrakech", deliveredPriceCents: 3_500 },
+  { id: 37, name: "Agadir", deliveredPriceCents: 3_500 },
+  { id: 40, name: "Oujda", deliveredPriceCents: 4_500 },
+  { id: 41, name: "El Jadida", deliveredPriceCents: 4_500 },
+];
+
+const form = (over: Partial<Parameters<typeof OzonCreateForm>[0]> = {}) =>
+  render(
+    <OzonCreateForm
+      orderId={1}
+      orderCity="وجدة"
+      totalCents={500_000}
+      defaultParcels={5}
+      cities={CITIES}
+      suggestedIds={[41, 40]}
+      rememberedId={null}
+      mockMode
+      {...over}
+    />,
+  );
+
+describe("نموذج إنشاء الطرود", () => {
+  test("5000 درهم على 5 كرطونات ← 1000 × 5، والزر معطّل حتى تُختار المدينة", () => {
+    form();
+    expect(document.body.textContent).toContain(`${formatMad(5000)} ← ${formatMad(1000)} × 5`);
+    const submit = screen.getByRole("button", { name: /إنشاء 5 طرود/ });
+    expect((submit as HTMLButtonElement).disabled).toBe(true);
+    // لا اختيار تلقائي: El Jadida مقترحة لـ«وجدة» لكنها لم تُختر.
+    expect(screen.getByRole("button", { name: "El Jadida" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Oujda" }));
+    expect((screen.getByRole("button", { name: /إنشاء 5 طرود/ }) as HTMLButtonElement).disabled).toBe(false);
+    expect(document.body.textContent).toContain("قد تضيف فاتورة OzonExpress مصاريف الوزن الزائد");
+    expect(document.body.textContent).toContain("لا تُعتبر «مُرسلة» حتى يستلمها الموزّع");
+  });
+
+  test("الاختيار السابق لنفس المدينة يظهر مختاراً، ويمكن تغييره", () => {
+    form({ rememberedId: 40 });
+    expect(document.body.textContent).toContain("اختيارك السابق");
+    fireEvent.click(screen.getByRole("button", { name: "تغيير" }));
+    expect((screen.getByRole("button", { name: /إنشاء/ }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  test("التوزيع اليدوي: الحفظ ممنوع حتى يساوي المجموع 5000", () => {
+    form({ rememberedId: 40 });
+    fireEvent.click(screen.getByRole("button", { name: "تعديل التوزيع" }));
+    const inputs = screen.getAllByRole("spinbutton").slice(1); // الأول = عدد الكرطونات
+    expect(inputs).toHaveLength(5);
+    expect((inputs[0] as HTMLInputElement).value).toBe("1000");
+    fireEvent.change(inputs[0], { target: { value: "1500" } });
+    expect(document.body.textContent).toContain("زائد");
+    expect((screen.getByRole("button", { name: /إنشاء 5 طرود/ }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(inputs[1], { target: { value: "500" } });
+    expect(document.body.textContent).toContain("✓ المجموع");
+    expect((screen.getByRole("button", { name: /إنشاء 5 طرود/ }) as HTMLButtonElement).disabled).toBe(false);
+    expect(document.querySelectorAll('input[name="amount"]')).toHaveLength(5);
+    expect((document.querySelector('input[name="codMode"]') as HTMLInputElement).value).toBe("manual");
+  });
+});
+
+const parcel = (seq: number, over: Partial<Shipment["parcels"][number]> = {}): Shipment["parcels"][number] => ({
+  id: seq,
+  seq,
+  codCents: 100_000,
+  declaredValueCents: null,
+  trackingNumber: `TF20260629G1C${seq}`,
+  requestState: "created",
+  attempts: 1,
+  lastError: null,
+  deliveredPriceCents: 3_500,
+  ozonStatus: "new",
+  ozonStatusRaw: "Nouveau Colis",
+  ozonStatusAt: null,
+  ...over,
+});
+const shipment = (parcels: Shipment["parcels"], saved = true): Shipment => ({
+  id: 9,
+  orderId: 1,
+  generation: 1,
+  status: "active",
+  cityId: 19,
+  cityName: "Marrakech",
+  codTotalCents: 500_000,
+  codMode: "equal",
+  parcelCount: parcels.length,
+  estimatedFeeCents: 17_500,
+  deliveryNoteRef: saved ? "BL1" : null,
+  deliveryNoteSaved: saved,
+  createdBy: "o",
+  createdAt: "2026-12-21T00:00:00Z",
+  parcels,
+});
+
+describe("بطاقة الإرسالية", () => {
+  test("بعد الإنشاء: الطلبية لم تُعتبر مُرسلة، والطباعة متاحة بلا إنشاء جديد", () => {
+    render(<OzonShipmentCard shipment={shipment([1, 2, 3, 4, 5].map((k) => parcel(k)))} orderStatus="preparing" owner canCreate deliverySummary="5 لم تُستلم بعد" />);
+    expect(document.body.textContent).toContain("الطلبية لم تُعتبر مُرسلة بعد");
+    expect(screen.getByRole("link", { name: "طباعة التيكيتات 10×10" }).getAttribute("href")).toBe("/admin/orders/1/ozon-labels?format=10x10");
+    expect(screen.getByRole("link", { name: "بون التوصيل" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "متابعة" })).toBeNull();
+    expect(document.querySelectorAll("[data-parcel-state]")).toHaveLength(5);
+  });
+
+  test("كرطونة بلا جواب ← «متابعة» بدل إعادة إرسال، ولا طباعة قبل حفظ البون", () => {
+    render(
+      <OzonShipmentCard
+        shipment={shipment([parcel(1), parcel(2), parcel(3, { requestState: "unknown", ozonStatus: null, lastError: "انتهت المهلة دون جواب" }), parcel(4, { requestState: "pending", ozonStatus: null }), parcel(5, { requestState: "pending", ozonStatus: null })], false)}
+        orderStatus="preparing"
+        owner
+        canCreate
+        deliverySummary=""
+      />,
+    );
+    expect(screen.getByRole("button", { name: "متابعة" })).toBeTruthy();
+    expect(document.body.textContent).toContain("لا تُنشئ أي طرد مكرّر");
+    expect(screen.queryByRole("link", { name: /طباعة/ })).toBeNull();
+    expect(document.body.textContent).toContain("بلا جواب — يُتحقَّق منه");
+  });
+
+  test("تسليم جزئي يظهر لكل كرطونة، وطلبية ملغاة لها طرود ← تحذير أحمر", () => {
+    const parcels = [parcel(1, { ozonStatus: "delivered" }), parcel(2, { ozonStatus: "delivered" }), parcel(3, { ozonStatus: "delivered" }), parcel(4, { ozonStatus: "refused" }), parcel(5, { ozonStatus: "returned" })];
+    const { rerender } = render(<OzonShipmentCard shipment={shipment(parcels)} orderStatus="shipped" owner canCreate deliverySummary="3 من 5 سُلّمت · 1 رفضها الزبون · 1 راجعة" />);
+    expect(document.body.textContent).toContain("3 من 5 سُلّمت · 1 رفضها الزبون · 1 راجعة");
+    expect(screen.getAllByText("سُلّم")).toHaveLength(3);
+    expect(screen.getByText("رفضه الزبون")).toBeTruthy();
+    rerender(<OzonShipmentCard shipment={shipment(parcels)} orderStatus="cancelled" owner canCreate deliverySummary="" />);
+    expect(screen.getByRole("alert").textContent).toContain("احذفها من لوحة OzonExpress");
+  });
+
+  test("حساب الخدّام: يرى ويطبع ويحدّث التتبع فقط", () => {
+    render(<OzonShipmentCard shipment={shipment([parcel(1)])} orderStatus="preparing" owner={false} canCreate deliverySummary="" />);
+    expect(screen.getByRole("button", { name: "تحديث التتبع" })).toBeTruthy();
+    expect(screen.queryByText(/إلغاء الربط/)).toBeNull();
+  });
+});

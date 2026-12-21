@@ -1,0 +1,346 @@
+import type { OzonCredentials } from "@/lib/ozon/config";
+
+/**
+ * عميل OzonExpress — حسب «Documentation API» في لوحة العميل (21 ديسمبر 2026):
+ *
+ *   POST https://api.ozonexpress.ma/customers/{ID}/{KEY}/add-parcel        (form-data)
+ *   POST …/parcel-info            tracking-number
+ *   POST …/tracking               tracking-number، أو JSON {"tracking-number": [..]}
+ *   POST …/add-delivery-note      ← {"ref": …}
+ *   POST …/add-parcel-to-delivery-note   Ref، Codes[]
+ *   POST …/save-delivery-note     Ref
+ *   PDF  https://client.ozoneexpress.ma/pdf-delivery-note?dn-ref=…
+ *        …/pdf-delivery-note-tickets?dn-ref=…        (A4)
+ *        …/pdf-delivery-note-tickets-4-4?dn-ref=…    (10×10)
+ *   GET  https://api.ozonexpress.ma/cities           (عام)
+ *
+ * **المفتاح داخل رابط النداء** (لا في header): لا نكتب الرابط أبداً في سجل
+ * أو رسالة خطأ، وكل نص راجع يُنقّى منه (redact).
+ *
+ * ثلاث نتائج فقط، والأمان في الثالثة:
+ *   ok        جواب صريح بالنجاح.
+ *   rejected  رفض صريح (HTTP 4xx أو خطأ معلن) — OzonExpress لم تُنشئ شيئاً.
+ *   unknown   كل ما عدا ذلك (انقطاع، مهلة، 5xx، جواب غير مفهوم): **قد يكون
+ *             أُنشئ** — لا إعادة قبل التحقق بـparcel-info.
+ */
+
+export type CallResult<T> =
+  | { kind: "ok"; value: T; httpStatus: number | null }
+  | { kind: "rejected"; message: string; httpStatus: number | null }
+  | { kind: "unknown"; message: string; httpStatus: number | null };
+
+export type AddParcelInput = {
+  trackingNumber: string;
+  receiver: string;
+  phone: string;
+  cityId: number;
+  address: string;
+  note: string;
+  price: number;
+  declaredValue: number | null;
+  nature: string;
+  stock: 0 | 1;
+  open: 1 | 2;
+  fragile: 0 | 1;
+  replace: 0 | 1;
+};
+
+export type ParcelInfo = {
+  trackingNumber: string;
+  cityId: number | null;
+  cityName: string | null;
+  price: number | null;
+  deliveredPrice: number | null;
+  returnedPrice: number | null;
+  refusedPrice: number | null;
+};
+
+export type TrackingEntry = { statusRaw: string; at: string | null };
+
+export type OzonCityRow = {
+  id: number;
+  ref: string | null;
+  name: string;
+  deliveredPrice: number;
+  refusedPrice: number;
+  returnedPrice: number;
+};
+
+export type LabelFormat = "standard" | "a4" | "10x10";
+
+export interface OzonClient {
+  readonly mode: "mock" | "readonly" | "live";
+  cities(): Promise<CallResult<OzonCityRow[]>>;
+  addParcel(input: AddParcelInput): Promise<CallResult<ParcelInfo>>;
+  /** not_found = جواب **صريح** بأن الطرد غير موجود. غير ذلك unknown. */
+  parcelInfo(trackingNumber: string): Promise<CallResult<ParcelInfo> | { kind: "not_found"; httpStatus: number | null }>;
+  tracking(trackingNumbers: string[]): Promise<CallResult<Record<string, TrackingEntry>>>;
+  addDeliveryNote(): Promise<CallResult<{ ref: string }>>;
+  addParcelsToDeliveryNote(ref: string, codes: string[]): Promise<CallResult<null>>;
+  saveDeliveryNote(ref: string): Promise<CallResult<null>>;
+}
+
+const API = "https://api.ozonexpress.ma";
+const PDF_BASE = "https://client.ozoneexpress.ma";
+const CALL_TIMEOUT_MS = 8_000;
+
+/** روابط PDF البون والتيكيتات — بلا مفتاح، بمرجع البون فقط. إعادة الطباعة = نفس الرابط. */
+export function ozonLabelsUrl(ref: string, format: LabelFormat): string {
+  const path =
+    format === "standard"
+      ? "pdf-delivery-note"
+      : format === "a4"
+        ? "pdf-delivery-note-tickets"
+        : "pdf-delivery-note-tickets-4-4";
+  return `${PDF_BASE}/${path}?dn-ref=${encodeURIComponent(ref)}`;
+}
+
+// ───────────────────────── قراءة الأجوبة (خالصة، مُختبَرة) ─────────────────────────
+
+const num = (v: unknown): number | null => {
+  if (v === null || v === undefined || v === "") return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+};
+const str = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v.trim() : typeof v === "number" ? String(v) : null);
+
+function pick(obj: Record<string, unknown>, ...keys: string[]): unknown {
+  for (const k of keys) if (k in obj) return obj[k];
+  const lower = Object.fromEntries(Object.entries(obj).map(([k, v]) => [k.toLowerCase(), v]));
+  for (const k of keys) if (k.toLowerCase() in lower) return lower[k.toLowerCase()];
+  return undefined;
+}
+
+/** جواب add-parcel / parcel-info: {"TRACKING-NUMBER": "...", "CITY_ID": "1", "PRICE": "250", ...} */
+export function parseParcelInfo(body: unknown): ParcelInfo | null {
+  if (!body || typeof body !== "object" || Array.isArray(body)) return null;
+  let obj = body as Record<string, unknown>;
+  // بعض الأجوبة تُغلَّف (مثلاً {"ADD-PARCEL": {...}}): نأخذ أول كائن فيه رقم تتبع.
+  if (!str(pick(obj, "TRACKING-NUMBER", "tracking-number", "tracking_number"))) {
+    const inner = Object.values(obj).find(
+      (v) => v && typeof v === "object" && !Array.isArray(v) && str(pick(v as Record<string, unknown>, "TRACKING-NUMBER")),
+    );
+    if (!inner) return null;
+    obj = inner as Record<string, unknown>;
+  }
+  const trackingNumber = str(pick(obj, "TRACKING-NUMBER", "tracking-number", "tracking_number"));
+  if (!trackingNumber) return null;
+  return {
+    trackingNumber,
+    cityId: num(pick(obj, "CITY_ID", "CITY-ID")),
+    cityName: str(pick(obj, "CITY_NAME", "CITY-NAME")),
+    price: num(pick(obj, "PRICE")),
+    deliveredPrice: num(pick(obj, "DELIVERED-PRICE", "DELIVERED_PRICE")),
+    returnedPrice: num(pick(obj, "RETURNED-PRICE", "RETURNED_PRICE")),
+    refusedPrice: num(pick(obj, "REFUSED-PRICE", "REFUSED_PRICE")),
+  };
+}
+
+/** رسالة خطأ **معلنة** في الجواب، إن وُجدت. */
+export function declaredError(body: unknown): string | null {
+  if (!body || typeof body !== "object") return null;
+  const flat = JSON.stringify(body);
+  const obj = body as Record<string, unknown>;
+  const result = str(pick(obj, "RESULT", "result", "status"));
+  const message = str(pick(obj, "MESSAGE", "message", "error", "ERROR", "msg"));
+  if (result && /^(error|erreur|ko|fail(ed)?)$/i.test(result)) return message ?? result;
+  if (pick(obj, "error", "ERROR") !== undefined) return message ?? "خطأ من OzonExpress";
+  // مغلَّف: {"ADD-PARCEL": {"RESULT": "ERROR", "MESSAGE": "..."}}
+  for (const v of Object.values(obj)) {
+    if (v && typeof v === "object" && !Array.isArray(v)) {
+      const inner = declaredError(v);
+      if (inner) return inner;
+    }
+  }
+  return /"(result|status)"\s*:\s*"(error|erreur)"/i.test(flat) ? "خطأ من OzonExpress" : null;
+}
+
+const NOT_FOUND_RE = /introuvable|not found|n'existe|inexistant|aucun colis|no parcel|invalide/i;
+
+/**
+ * جواب التتبع — صيغته غير موثّقة بعد (يُتحقَّق منها في المرحلة 3 على طرد
+ * حقيقي، قراءة فقط). نقبل الأشكال المعقولة، وأي شكل آخر = لا معلومة (لا خطأ).
+ */
+export function parseTracking(body: unknown, asked: string[]): Record<string, TrackingEntry> {
+  const out: Record<string, TrackingEntry> = {};
+  const take = (code: string | null, node: unknown) => {
+    if (!code || !node || typeof node !== "object") return;
+    const o = node as Record<string, unknown>;
+    let status = str(pick(o, "LAST_TRACKING", "LAST-TRACKING", "STATUT", "STATUS", "status", "statut", "last_status"));
+    let at = str(pick(o, "DATE", "date", "TIME", "time", "updated_at"));
+    if (!status) {
+      const history = pick(o, "HISTORY", "history", "TRACKING", "tracking");
+      if (Array.isArray(history) && history.length > 0) {
+        const last = history[history.length - 1] as Record<string, unknown>;
+        if (last && typeof last === "object") {
+          status = str(pick(last, "STATUT", "STATUS", "status", "statut", "comment"));
+          at = at ?? str(pick(last, "DATE", "date", "TIME", "time"));
+        }
+      }
+    }
+    if (status) out[code] = { statusRaw: status.slice(0, 120), at };
+  };
+  if (Array.isArray(body)) {
+    for (const node of body) take(str(pick((node ?? {}) as Record<string, unknown>, "TRACKING-NUMBER", "tracking-number", "code")), node);
+  } else if (body && typeof body === "object") {
+    const obj = body as Record<string, unknown>;
+    for (const code of asked) if (code in obj) take(code, obj[code]);
+    const single = str(pick(obj, "TRACKING-NUMBER", "tracking-number"));
+    if (single) take(single, obj);
+    for (const v of Object.values(obj)) if (Array.isArray(v)) for (const node of v) {
+      take(str(pick((node ?? {}) as Record<string, unknown>, "TRACKING-NUMBER", "tracking-number", "code")), node);
+    }
+  }
+  return out;
+}
+
+export function parseCities(body: unknown): OzonCityRow[] | null {
+  const root = body && typeof body === "object" ? (pick(body as Record<string, unknown>, "CITIES", "cities") ?? body) : null;
+  if (!root || typeof root !== "object") return null;
+  const rows: OzonCityRow[] = [];
+  for (const v of Object.values(root as Record<string, unknown>)) {
+    if (!v || typeof v !== "object") continue;
+    const o = v as Record<string, unknown>;
+    const id = num(pick(o, "ID", "id"));
+    const name = str(pick(o, "NAME", "name"));
+    const delivered = num(pick(o, "DELIVERED-PRICE", "DELIVERED_PRICE"));
+    if (!id || !name || delivered === null) continue;
+    rows.push({
+      id,
+      ref: str(pick(o, "REF", "ref")),
+      name: name.slice(0, 160),
+      deliveredPrice: delivered,
+      refusedPrice: num(pick(o, "REFUSED-PRICE", "REFUSED_PRICE")) ?? 0,
+      returnedPrice: num(pick(o, "RETURNED-PRICE", "RETURNED_PRICE")) ?? 0,
+    });
+  }
+  return rows.length > 0 ? rows : null;
+}
+
+// ───────────────────────── العميل الحقيقي (HTTP) ─────────────────────────
+
+export function createHttpOzonClient(credentials: OzonCredentials, mode: "readonly" | "live"): OzonClient {
+  const base = `${API}/customers/${encodeURIComponent(credentials.customerId)}/${encodeURIComponent(credentials.apiKey)}`;
+  const redact = (text: string) =>
+    text.split(credentials.apiKey).join("***").split(encodeURIComponent(credentials.apiKey)).join("***");
+
+  async function post(path: string, form: Record<string, string | string[]> | null, json?: unknown) {
+    let response: Response;
+    try {
+      const init: RequestInit = { method: "POST", signal: AbortSignal.timeout(CALL_TIMEOUT_MS), cache: "no-store" };
+      if (json !== undefined) {
+        init.headers = { "content-type": "application/json" };
+        init.body = JSON.stringify(json);
+      } else if (form) {
+        const fd = new FormData();
+        for (const [k, v] of Object.entries(form)) {
+          if (Array.isArray(v)) v.forEach((item, i) => fd.append(`${k}[${i}]`, item));
+          else fd.append(k, v);
+        }
+        init.body = fd;
+      }
+      response = await fetch(`${base}/${path}`, init);
+    } catch (error) {
+      const name = error instanceof Error ? error.name : "Error";
+      return { status: null as number | null, body: null as unknown, failure: name === "TimeoutError" ? "انتهت المهلة دون جواب" : "تعذّر الاتصال" };
+    }
+    const text = await response.text().catch(() => "");
+    let body: unknown = null;
+    try {
+      body = text ? JSON.parse(text) : null;
+    } catch {
+      body = null;
+    }
+    return { status: response.status, body, failure: body === null ? redact(`جواب غير مفهوم (HTTP ${response.status})`) : null };
+  }
+
+  function classify<T>(r: Awaited<ReturnType<typeof post>>, parse: (b: unknown) => T | null): CallResult<T> {
+    const declared = r.body !== null ? declaredError(r.body) : null;
+    if (r.status !== null && r.status >= 400 && r.status < 500) {
+      return { kind: "rejected", message: redact(declared ?? `رفض OzonExpress (HTTP ${r.status})`), httpStatus: r.status };
+    }
+    if (r.status !== null && r.status >= 200 && r.status < 300 && r.body !== null) {
+      const value = parse(r.body);
+      if (value !== null) return { kind: "ok", value, httpStatus: r.status };
+      if (declared) return { kind: "rejected", message: redact(declared), httpStatus: r.status };
+    }
+    return { kind: "unknown", message: redact(r.failure ?? declared ?? `جواب غير مفهوم (HTTP ${r.status})`), httpStatus: r.status };
+  }
+
+  /** عمليات بلا جواب موثَّق: 2xx بلا خطأ معلن = تمّت. */
+  function classifyAck(r: Awaited<ReturnType<typeof post>>): CallResult<null> {
+    const declared = r.body !== null ? declaredError(r.body) : null;
+    if (r.status !== null && r.status >= 400 && r.status < 500) {
+      return { kind: "rejected", message: redact(declared ?? `رفض OzonExpress (HTTP ${r.status})`), httpStatus: r.status };
+    }
+    if (declared) return { kind: "rejected", message: redact(declared), httpStatus: r.status };
+    if (r.status !== null && r.status >= 200 && r.status < 300) return { kind: "ok", value: null, httpStatus: r.status };
+    return { kind: "unknown", message: redact(r.failure ?? `جواب غير مفهوم (HTTP ${r.status})`), httpStatus: r.status };
+  }
+
+  const readOnlyRefusal = <T,>(): CallResult<T> => ({
+    kind: "rejected",
+    message: "الإنشاء معطّل في وضع القراءة فقط (OZON_MODE).",
+    httpStatus: null,
+  });
+
+  return {
+    mode,
+    async cities() {
+      try {
+        const res = await fetch(`${API}/cities`, { signal: AbortSignal.timeout(CALL_TIMEOUT_MS), cache: "no-store" });
+        const body = await res.json().catch(() => null);
+        const rows = res.ok ? parseCities(body) : null;
+        return rows ? { kind: "ok", value: rows, httpStatus: res.status } : { kind: "unknown", message: "قائمة المدن غير مفهومة", httpStatus: res.status };
+      } catch {
+        return { kind: "unknown", message: "تعذّر جلب المدن", httpStatus: null };
+      }
+    },
+    async addParcel(input) {
+      if (mode !== "live") return readOnlyRefusal();
+      const form: Record<string, string> = {
+        "tracking-number": input.trackingNumber,
+        "parcel-receiver": input.receiver,
+        "parcel-phone": input.phone,
+        "parcel-city": String(input.cityId),
+        "parcel-address": input.address,
+        "parcel-note": input.note,
+        "parcel-price": input.price.toFixed(2),
+        "parcel-nature": input.nature,
+        "parcel-stock": String(input.stock),
+        "parcel-open": String(input.open),
+        "parcel-fragile": String(input.fragile),
+        "parcel-replace": String(input.replace),
+      };
+      if (input.declaredValue !== null) form["parcel-declared-value"] = input.declaredValue.toFixed(2);
+      return classify(await post("add-parcel", form), parseParcelInfo);
+    },
+    async parcelInfo(trackingNumber) {
+      const r = await post("parcel-info", { "tracking-number": trackingNumber });
+      const result = classify(r, parseParcelInfo);
+      if (result.kind === "ok") return result;
+      const declared = r.body !== null ? declaredError(r.body) : null;
+      if (r.status === 404 || (declared && NOT_FOUND_RE.test(declared))) return { kind: "not_found", httpStatus: r.status };
+      return result.kind === "rejected" ? { kind: "unknown", message: result.message, httpStatus: result.httpStatus } : result;
+    },
+    async tracking(codes) {
+      const r = await post("tracking", null, { "tracking-number": codes });
+      return classify(r, (b) => parseTracking(b, codes));
+    },
+    async addDeliveryNote() {
+      if (mode !== "live") return readOnlyRefusal();
+      return classify(await post("add-delivery-note", null), (b) => {
+        const ref = b && typeof b === "object" ? str(pick(b as Record<string, unknown>, "ref", "REF", "Ref")) : null;
+        return ref ? { ref } : null;
+      });
+    },
+    async addParcelsToDeliveryNote(ref, codes) {
+      if (mode !== "live") return readOnlyRefusal();
+      return classifyAck(await post("add-parcel-to-delivery-note", { Ref: ref, Codes: codes }));
+    },
+    async saveDeliveryNote(ref) {
+      if (mode !== "live") return readOnlyRefusal();
+      return classifyAck(await post("save-delivery-note", { Ref: ref }));
+    },
+  };
+}
