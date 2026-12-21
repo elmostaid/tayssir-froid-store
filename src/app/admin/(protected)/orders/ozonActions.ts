@@ -95,7 +95,8 @@ export async function refreshOzonTrackingAction(orderId: number, shipmentId: num
   if (!client) return fail("ربط OzonExpress غير مفعّل في هذه البيئة.");
   try {
     const r = await refreshOzonTracking(shipmentId, client);
-    return r.ok ? done(orderId, r.message) : fail(r.message);
+    // الملخّص يظهر أصلاً في سطر «التتبع» — هنا تأكيد قصير فقط.
+    return r.ok ? done(orderId, "✓ حُدّث التتبع.") : fail(r.message);
   } catch (error) {
     console.error("refreshOzonTrackingAction", error);
     return fail(TRANSIENT);

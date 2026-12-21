@@ -141,6 +141,9 @@ describe("بطاقة الإرسالية", () => {
     expect(document.body.textContent).toContain("3 من 5 سُلّمت · 1 رفضها الزبون · 1 راجعة");
     expect(screen.getAllByText("سُلّم")).toHaveLength(3);
     expect(screen.getByText("رفضه الزبون")).toBeTruthy();
+    rerender(<OzonShipmentCard shipment={shipment(parcels)} orderStatus="confirmed" owner canCreate deliverySummary="" />);
+    expect(document.body.textContent).toContain("انتهى التوصيل عند OzonExpress");
+    expect(document.body.textContent).not.toContain("يمكنك الآن تغيير حالة الطلبية");
     rerender(<OzonShipmentCard shipment={shipment(parcels)} orderStatus="cancelled" owner canCreate deliverySummary="" />);
     expect(screen.getByRole("alert").textContent).toContain("احذفها من لوحة OzonExpress");
   });

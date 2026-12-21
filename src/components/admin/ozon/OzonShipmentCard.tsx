@@ -45,6 +45,7 @@ export function OzonShipmentCard({
   const failed = parcels.some((p) => p.requestState === "failed");
   const incomplete = !complete || !shipment.deliveryNoteSaved;
   const pickedUp = parcels.some((p) => p.ozonStatus && p.ozonStatus !== "new");
+  const finished = parcels.some((p) => p.ozonStatus === "delivered" || p.ozonStatus === "refused" || p.ozonStatus === "returned");
   const orderGone = orderStatus === "cancelled" || orderStatus === "returned";
   const notShippedYet = ["confirmed", "preparing"].includes(orderStatus);
   const labelHref = (format: string) => `/admin/orders/${shipment.orderId}/ozon-labels?format=${format}`;
@@ -64,9 +65,11 @@ export function OzonShipmentCard({
       )}
       {!orderGone && complete && notShippedYet && (
         <p className={`rounded-lg p-2 text-sm ${pickedUp ? "bg-sky-50 text-sky-800" : "bg-amber-50 text-amber-800"}`}>
-          {pickedUp
-            ? "استلمها OzonExpress — يمكنك الآن تغيير حالة الطلبية إلى «تم الإرسال»."
-            : "الطرود مسجّلة عند OzonExpress، والطلبية لم تُعتبر مُرسلة بعد: غيّر الحالة إلى «تم الإرسال» حين يستلمها الموزّع."}
+          {finished
+            ? "انتهى التوصيل عند OzonExpress لبعض الكرطونات (انظر التتبع) — حدّث حالة الطلبية بنفسك. «راجع» وحدها تُرجع المخزون."
+            : pickedUp
+              ? "استلمها OzonExpress — يمكنك الآن تغيير حالة الطلبية إلى «تم الإرسال»."
+              : "الطرود مسجّلة عند OzonExpress، والطلبية لم تُعتبر مُرسلة بعد: غيّر الحالة إلى «تم الإرسال» حين يستلمها الموزّع."}
         </p>
       )}
 
