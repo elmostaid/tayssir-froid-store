@@ -27,7 +27,10 @@ import { ourTrackingNumber } from "@/lib/ozon/trackingNumber";
  */
 
 export const SENDABLE_STATUSES = ["confirmed", "preparing"] as const;
-const DEFAULT_BUDGET_MS = 30_000;
+// نبدأ إرسال كرطونة جديدة فقط قبل 25 ثانية، والبون قبل 30 (مهلة كل نداء 8
+// ثوانٍ): ينتهي الطلب دائماً قبل حدّ 60 ثانية، والباقي يُكمَل بـ«متابعة».
+const DEFAULT_BUDGET_MS = 25_000;
+const DELIVERY_NOTE_DEADLINE_MS = 30_000;
 const STALE_SENDING_MINUTES = 2;
 
 export type ParcelRequestState = "pending" | "sending" | "created" | "failed" | "unknown";
@@ -251,17 +254,22 @@ export async function ensureCitiesSynced(client: OzonClient): Promise<void> {
   if (fresh) return;
   const result = await client.cities();
   if (result.kind !== "ok") return;
+  const rows = result.value.map((c) => ({
+    id: c.id,
+    ref: c.ref,
+    name: c.name,
+    delivered_price: c.deliveredPrice,
+    refused_price: c.refusedPrice,
+    returned_price: c.returnedPrice,
+  }));
   await sql.begin(async (trx) => {
-    for (const c of result.value) {
-      await trx`
-        insert into public.ozon_cities (id, ref, name, delivered_price, refused_price, returned_price, active, synced_at)
-        values (${c.id}, ${c.ref}, ${c.name}, ${c.deliveredPrice}, ${c.refusedPrice}, ${c.returnedPrice}, true, now())
-        on conflict (id) do update set ref = excluded.ref, name = excluded.name,
-          delivered_price = excluded.delivered_price, refused_price = excluded.refused_price,
-          returned_price = excluded.returned_price, active = true, synced_at = now()
-      `;
-    }
-    await trx`update public.ozon_cities set active = false where id <> all(${result.value.map((c) => c.id)})`;
+    await trx`
+      insert into public.ozon_cities ${trx(rows, "id", "ref", "name", "delivered_price", "refused_price", "returned_price")}
+      on conflict (id) do update set ref = excluded.ref, name = excluded.name,
+        delivered_price = excluded.delivered_price, refused_price = excluded.refused_price,
+        returned_price = excluded.returned_price, active = true, synced_at = now()
+    `;
+    await trx`update public.ozon_cities set active = false where id <> all(${rows.map((r) => r.id)})`;
   });
 }
 
@@ -462,7 +470,8 @@ export async function runShipment(
       update public.orders set carton_count = ${shipment.parcelCount}
       where id = ${shipment.orderId} and carton_count is distinct from ${shipment.parcelCount}
     `;
-    if (Date.now() - started <= budget + 10_000) await ensureDeliveryNote(shipment, client);
+    const noteDeadline = budget + (DELIVERY_NOTE_DEADLINE_MS - DEFAULT_BUDGET_MS);
+    if (Date.now() - started <= noteDeadline) await ensureDeliveryNote(shipment, client);
     shipment = (await getShipment(shipmentId))!;
   }
   return summarize(shipment);

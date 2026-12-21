@@ -49,7 +49,7 @@ export async function createOzonShipmentAction(_prev: OzonActionState, formData:
   const codMode = formData.get("codMode") === "manual" ? "manual" : "equal";
   if (!Number.isInteger(orderId) || orderId <= 0) return fail("الطلبية غير موجودة.");
   if (!Number.isInteger(cityId) || cityId <= 0) return fail("اختر مدينة OzonExpress.");
-  const amountsCents = codMode === "manual" ? formData.getAll("amount").map((v) => toCents(String(v).replace(",", "."))) : undefined;
+  const amountsCents = codMode === "manual" ? formData.getAll("amount").map((v) => toCents(String(v).trim())) : undefined;
   try {
     const r = await createOzonShipment({ orderId, cityId, parcelCount, codMode, amountsCents, actor: auth.admin.email }, auth.client);
     return r.ok ? done(orderId, r.summary.message) : fail(r.error);

@@ -45,7 +45,7 @@ export function OzonCreateForm({
   const byId = useMemo(() => new Map(cities.map((c) => [c.id, c])), [cities]);
   const city = cityId ? byId.get(cityId) ?? null : null;
   const equal = equalSplitCents(totalCents, count);
-  const manualCents = amounts.slice(0, count).map((a) => Math.round(Number(a.replace(",", ".")) * 100) || 0);
+  const manualCents = amounts.slice(0, count).map((a) => Math.round(Number(a) * 100) || 0);
   const split = manual ? checkSplit(totalCents, manualCents) : { ok: true as const };
 
   const results = useMemo(() => {
