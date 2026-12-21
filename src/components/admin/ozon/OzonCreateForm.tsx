@@ -83,7 +83,7 @@ export function OzonCreateForm({
         {city ? (
           <div className="mt-1 flex items-center justify-between gap-2 rounded-lg border-2 border-brand-turquoise bg-brand-turquoise-tint px-3 py-2">
             <span className="text-sm font-semibold text-neutral-800">
-              {city.name} <span className="font-normal text-neutral-600">· {formatDh(city.deliveredPriceCents)} للكرطونة</span>
+              <bdi>{city.name}</bdi> <span className="font-normal text-neutral-600">· {formatDh(city.deliveredPriceCents)} للكرطونة</span>
               {cityId === rememberedId && <span className="ms-1 text-[11px] text-neutral-500">(اختيارك السابق لهذه المدينة)</span>}
             </span>
             <button type="button" onClick={() => setCityId(null)} className="text-xs font-semibold text-brand-turquoise-dark underline">

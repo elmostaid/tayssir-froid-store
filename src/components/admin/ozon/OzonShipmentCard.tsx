@@ -52,7 +52,7 @@ export function OzonShipmentCard({
   return (
     <div className="flex flex-col gap-3">
       <p className="text-sm text-neutral-700">
-        <span className="font-semibold">{shipment.cityName}</span> · {shipment.parcelCount === 1 ? "كرطونة واحدة" : `${shipment.parcelCount} كرطونات`} · تحصيل{" "}
+        <bdi className="font-semibold">{shipment.cityName}</bdi> · {shipment.parcelCount === 1 ? "كرطونة واحدة" : `${shipment.parcelCount} كرطونات`} · تحصيل{" "}
         {formatDh(shipment.codTotalCents)}
         {shipment.codMode === "manual" && <span className="text-neutral-500"> (توزيع يدوي)</span>}
       </p>
