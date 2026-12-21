@@ -53,6 +53,7 @@ async function panelBody(
       <OzonShipmentCard
         shipment={shipment}
         orderStatus={order.status}
+        actualDeliveryCostCents={order.actualDeliveryCostCents}
         owner={owner}
         canCreate={canCreateParcels(mode)}
         deliverySummary={describeDelivery(shipment)}
@@ -82,7 +83,8 @@ async function panelBody(
     <OzonCreateForm
       orderId={orderId}
       orderCity={order.customerCity}
-      totalCents={order.finalTotalCents!}
+      totalCents={order.payableCents!}
+      deliveryFeeCents={order.deliveryFeeCents}
       defaultParcels={order.cartonCount ?? 1}
       cities={cities}
       suggestedIds={suggestedIds}

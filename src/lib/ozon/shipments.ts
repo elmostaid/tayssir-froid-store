@@ -87,7 +87,15 @@ export type OrderForShipping = {
   customerPhone: string;
   customerCity: string;
   customerAddress: string | null;
-  finalTotalCents: number | null;
+  /**
+   * المبلغ المحصَّل من الزبون = المنتجات + مصاريف التوصيل. null **فقط** حين
+   * مصاريف التوصيل غير محدَّدة (NULL). صفر درهم قيمة صحيحة: المبلغ = المنتجات.
+   */
+  payableCents: number | null;
+  /** مصاريف التوصيل المحصَّلة من الزبون؛ null = غير محدَّدة (≠ 0). */
+  deliveryFeeCents: number | null;
+  /** ما دفعناه فعلاً لشركة التوصيل — من الفاتورة وحدها. null = غير مسجَّلة بعد. */
+  actualDeliveryCostCents: number | null;
   itemsSubtotalCents: number;
   cartonCount: number | null;
   unreservedLines: number;
@@ -101,12 +109,12 @@ export async function loadOrderForShipping(orderId: number, db: Db = sql, lock =
   const rows = lock
     ? await db<OrderRow[]>`
         select o.id, o.order_number, o.status, o.customer_name, o.customer_phone, o.customer_city,
-          o.customer_address, o.final_total, o.items_subtotal, o.carton_count,
+          o.customer_address, o.final_total, o.items_subtotal, o.delivery_fee, o.actual_delivery_cost, o.carton_count,
           (select count(*)::int from public.order_items i where i.order_id = o.id and i.line_status <> 'reserved') as unreserved
         from public.orders o where o.id = ${orderId} for update`
     : await db<OrderRow[]>`
         select o.id, o.order_number, o.status, o.customer_name, o.customer_phone, o.customer_city,
-          o.customer_address, o.final_total, o.items_subtotal, o.carton_count,
+          o.customer_address, o.final_total, o.items_subtotal, o.delivery_fee, o.actual_delivery_cost, o.carton_count,
           (select count(*)::int from public.order_items i where i.order_id = o.id and i.line_status <> 'reserved') as unreserved
         from public.orders o where o.id = ${orderId}`;
   const r = rows[0];
@@ -119,7 +127,9 @@ export async function loadOrderForShipping(orderId: number, db: Db = sql, lock =
     customerPhone: r.customer_phone,
     customerCity: r.customer_city,
     customerAddress: r.customer_address,
-    finalTotalCents: r.final_total === null ? null : toCents(r.final_total),
+    payableCents: payableOf(r),
+    deliveryFeeCents: r.delivery_fee === null ? null : toCents(r.delivery_fee),
+    actualDeliveryCostCents: r.actual_delivery_cost === null ? null : toCents(r.actual_delivery_cost),
     itemsSubtotalCents: toCents(r.items_subtotal),
     cartonCount: r.carton_count,
     unreservedLines: r.unreserved,
@@ -135,9 +145,22 @@ type OrderRow = {
   customer_address: string | null;
   final_total: string | null;
   items_subtotal: string;
+  delivery_fee: string | null;
+  actual_delivery_cost: string | null;
   carton_count: number | null;
   unreserved: number;
 };
+
+/**
+ * القرار بـdelivery_fee نفسه، لا بـfinal_total: NULL = غير محدَّدة (لا إنشاء)،
+ * و0 درهم = توصيل مجاني للزبون (المبلغ = المنتجات). final_total يُستعمل إن
+ * وُجد، وإلا يُحسب — فطلبية قديمة بمصاريف 0 وإجمالي فارغ لا تُرفض خطأً.
+ */
+function payableOf(r: { final_total: string | null; items_subtotal: string; delivery_fee: string | null }): number | null {
+  if (r.delivery_fee === null) return null;
+  if (r.final_total !== null) return toCents(r.final_total);
+  return toCents(r.items_subtotal) + toCents(r.delivery_fee);
+}
 
 /** لماذا لا يمكن إنشاء الطرود الآن — قائمة فارغة = جاهزة. خالصة. */
 export function shippingBlockers(order: OrderForShipping): string[] {
@@ -148,7 +171,9 @@ export function shippingBlockers(order: OrderForShipping): string[] {
   if (order.unreservedLines > 0) out.push("فيها سطر بلا حجز مخزون — صحّحه أولاً.");
   if (!toLocalMoroccanPhone(order.customerPhone)) out.push("هاتف الزبون غير مغربي صالح.");
   if (!order.customerAddress?.trim()) out.push("عنوان الزبون فارغ.");
-  if (order.finalTotalCents === null) out.push("المبلغ الإجمالي غير محدَّد — حدّد مصاريف التوصيل أولاً.");
+  if (order.payableCents === null) {
+    out.push("مصاريف التوصيل المحصَّلة من الزبون غير محدَّدة — حدّدها أولاً (0 درهم مقبول للتوصيل المجاني).");
+  }
   return out;
 }
 
@@ -340,7 +365,7 @@ export async function createOzonShipment(
       `;
       if (!city) throw new UserError("اختر مدينة OzonExpress من القائمة.");
 
-      const total = order.finalTotalCents!;
+      const total = order.payableCents!;
       const amounts = input.codMode === "equal" ? equalSplitCents(total, n) : (input.amountsCents ?? []);
       if (amounts.length !== n) throw new UserError("أدخل مبلغ كل كرطونة.");
       const check = checkSplit(total, amounts);

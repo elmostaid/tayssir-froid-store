@@ -23,12 +23,15 @@ const STATE_LABELS = {
 export function OzonShipmentCard({
   shipment,
   orderStatus,
+  actualDeliveryCostCents = null,
   owner,
   canCreate,
   deliverySummary,
 }: {
   shipment: Shipment;
   orderStatus: string;
+  /** orders.actual_delivery_cost — من فاتورة OzonExpress وحدها. */
+  actualDeliveryCostCents?: number | null;
   owner: boolean;
   canCreate: boolean;
   deliverySummary: string;
@@ -95,6 +98,17 @@ export function OzonShipmentCard({
       </ul>
 
       {created > 0 && <p className="text-xs text-neutral-600">التتبع: {deliverySummary}</p>}
+      {owner && (
+        <p className="text-xs text-neutral-600" data-actual-cost={actualDeliveryCostCents === null ? "pending" : "recorded"}>
+          تكلفة التوصيل الفعلية:{" "}
+          {actualDeliveryCostCents === null ? (
+            <span className="font-semibold text-amber-700">غير مسجَّلة بعد</span>
+          ) : (
+            <span className="font-semibold text-neutral-800">{formatDh(actualDeliveryCostCents)}</span>
+          )}{" "}
+          — تُحسب من فاتورة OzonExpress بجمع رسوم كل كرطونة (مع الوزن الزائد). التعريفة التقديرية لا تدخل الأرباح.
+        </p>
+      )}
 
       {result && (
         <p role={result.error ? "alert" : "status"} className={`text-sm ${result.error ? "font-semibold text-red-700" : "text-green-700"}`}>

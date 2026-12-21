@@ -74,6 +74,15 @@ describe("نموذج إنشاء الطرود", () => {
     expect(document.querySelectorAll('input[name="amount"]')).toHaveLength(5);
     expect((document.querySelector('input[name="codMode"]') as HTMLInputElement).value).toBe("manual");
   });
+
+  test("توصيل مجاني (0 درهم): التحصيل = ثمن المنتجات، مع توضيح أن الصفر مقصود", () => {
+    form({ totalCents: 497_000, deliveryFeeCents: 0 });
+    expect(document.querySelector("[data-free-delivery]")?.textContent).toContain("التوصيل مجاني للزبون (0 درهم)");
+    expect(document.body.textContent).toContain(`${formatMad(4970)} ← ${formatMad(994)} × 5`);
+    cleanup();
+    form({ deliveryFeeCents: 3_000 });
+    expect(document.querySelector("[data-free-delivery]")).toBeNull();
+  });
 });
 
 const parcel = (seq: number, over: Partial<Shipment["parcels"][number]> = {}): Shipment["parcels"][number] => ({
@@ -152,5 +161,19 @@ describe("بطاقة الإرسالية", () => {
     render(<OzonShipmentCard shipment={shipment([parcel(1)])} orderStatus="preparing" owner={false} canCreate deliverySummary="" />);
     expect(screen.getByRole("button", { name: "تحديث التتبع" })).toBeTruthy();
     expect(screen.queryByText(/إلغاء الربط/)).toBeNull();
+    expect(document.querySelector("[data-actual-cost]")).toBeNull(); // التكاليف للمالك فقط.
+  });
+
+  test("التكلفة الفعلية: «غير مسجَّلة بعد» حتى الفاتورة، ثم مجموع رسوم الكرطونات — لا التقدير", () => {
+    const parcels = [1, 2, 3, 4, 5].map((k) => parcel(k, { ozonStatus: "delivered" }));
+    const { rerender } = render(<OzonShipmentCard shipment={shipment(parcels)} orderStatus="shipped" owner canCreate deliverySummary="5 من 5 سُلّمت" />);
+    const line = () => document.querySelector("[data-actual-cost]")!;
+    expect(line().getAttribute("data-actual-cost")).toBe("pending");
+    expect(line().textContent).toContain("غير مسجَّلة بعد");
+    expect(line().textContent).toContain("التعريفة التقديرية لا تدخل الأرباح");
+    rerender(<OzonShipmentCard shipment={shipment(parcels)} orderStatus="delivered" owner canCreate deliverySummary="5 من 5 سُلّمت" actualDeliveryCostCents={19_500} />);
+    expect(line().getAttribute("data-actual-cost")).toBe("recorded");
+    expect(line().textContent).toContain(formatMad(195));
+    expect(line().textContent).not.toContain(formatMad(175));
   });
 });

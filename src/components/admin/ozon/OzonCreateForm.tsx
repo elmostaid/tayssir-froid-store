@@ -20,6 +20,7 @@ export function OzonCreateForm({
   orderId,
   orderCity,
   totalCents,
+  deliveryFeeCents = null,
   defaultParcels,
   cities,
   suggestedIds,
@@ -29,6 +30,8 @@ export function OzonCreateForm({
   orderId: number;
   orderCity: string;
   totalCents: number;
+  /** مصاريف التوصيل المحصَّلة من الزبون (0 = مجاني، قيمة صحيحة). */
+  deliveryFeeCents?: number | null;
   defaultParcels: number;
   cities: OzonCityOption[];
   suggestedIds: number[];
@@ -198,6 +201,12 @@ export function OzonCreateForm({
           )}
         </div>
       </div>
+
+      {deliveryFeeCents === 0 && (
+        <p className="text-[11px] text-neutral-600" data-free-delivery>
+          التوصيل مجاني للزبون (0 درهم): التحصيل = ثمن المنتجات فقط.
+        </p>
+      )}
 
       {city && (
         <p className="text-[11px] text-neutral-500">
