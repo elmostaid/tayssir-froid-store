@@ -118,19 +118,29 @@ function pick(obj: Record<string, unknown>, ...keys: string[]): unknown {
   return undefined;
 }
 
-/** جواب add-parcel / parcel-info: {"TRACKING-NUMBER": "...", "CITY_ID": "1", "PRICE": "250", ...} */
-export function parseParcelInfo(body: unknown): ParcelInfo | null {
-  if (!body || typeof body !== "object" || Array.isArray(body)) return null;
-  let obj = body as Record<string, unknown>;
-  // بعض الأجوبة تُغلَّف (مثلاً {"ADD-PARCEL": {...}}): نأخذ أول كائن فيه رقم تتبع.
-  if (!str(pick(obj, "TRACKING-NUMBER", "tracking-number", "tracking_number"))) {
-    const inner = Object.values(obj).find(
-      (v) => v && typeof v === "object" && !Array.isArray(v) && str(pick(v as Record<string, unknown>, "TRACKING-NUMBER")),
-    );
-    if (!inner) return null;
-    obj = inner as Record<string, unknown>;
+const trackingOf = (o: Record<string, unknown>) => str(pick(o, "TRACKING-NUMBER", "tracking-number", "tracking_number"));
+
+/** أول كائن (بعمق محدود) فيه رقم تتبع. */
+function findParcelNode(node: unknown, depth = 0): Record<string, unknown> | null {
+  if (!node || typeof node !== "object" || Array.isArray(node) || depth > 4) return null;
+  const obj = node as Record<string, unknown>;
+  if (trackingOf(obj)) return obj;
+  for (const v of Object.values(obj)) {
+    const hit = findParcelNode(v, depth + 1);
+    if (hit) return hit;
   }
-  const trackingNumber = str(pick(obj, "TRACKING-NUMBER", "tracking-number", "tracking_number"));
+  return null;
+}
+
+/**
+ * جواب add-parcel / parcel-info. الشكل الحقيقي (مُتحقَّق منه على طرد حقيقي، 22/12/2026):
+ * {"CHECK_API": {...}, "PARCEL-INFO": {"RESULT": "SUCCESS", "INFOS": {"TRACKING-NUMBER": "...",
+ *  "CITY_ID": "211", "CITY_NAME": "...", "PRICE": "1400", "DELIVERED-PRICE": "35", ...}}}
+ */
+export function parseParcelInfo(body: unknown): ParcelInfo | null {
+  const obj = findParcelNode(body);
+  if (!obj) return null;
+  const trackingNumber = trackingOf(obj);
   if (!trackingNumber) return null;
   return {
     trackingNumber,
@@ -162,43 +172,60 @@ export function declaredError(body: unknown): string | null {
   return /"(result|status)"\s*:\s*"(error|erreur)"/i.test(flat) ? "خطأ من OzonExpress" : null;
 }
 
-const NOT_FOUND_RE = /introuvable|not found|n'existe|inexistant|aucun colis|no parcel|invalide/i;
+// «Invalid Tracking Number» هو جواب parcel-info الحقيقي لرقم غير موجود.
+// «Invalid API Key» أو «Invalid Customer» ليسا «غير موجود»: يبقيان unknown (لا إعادة إرسال).
+const NOT_FOUND_RE = /introuvable|not found|n'existe|inexistant|aucun colis|no parcel|invalide? tracking|tracking (number )?invalide?/i;
 
 /**
- * جواب التتبع — صيغته غير موثّقة بعد (يُتحقَّق منها في المرحلة 3 على طرد
- * حقيقي، قراءة فقط). نقبل الأشكال المعقولة، وأي شكل آخر = لا معلومة (لا خطأ).
+ * جواب التتبع. الشكل الحقيقي (مُتحقَّق منه، 22/12/2026):
+ * {"CHECK_API": {...}, "MODE": "MULTI", "RESULT": "SUCCESS",
+ *  "TRACKING-LIST": {"<code>": {"RESULT": "SUCCESS", "STATUT": "Livré", "TIME": "1793045812", "TIME_STR": "2026-10-26 20:16"}}}
+ * رقم غير موجود: {"<code>": {"RESULT": "ERROR", "MESSAGE": "Tracking number not found"}} — يُهمل (لا معلومة).
+ * نقبل أيضاً أشكالاً قريبة (قائمة، تاريخ HISTORY). أي شكل آخر = لا معلومة، لا خطأ.
  */
 export function parseTracking(body: unknown, asked: string[]): Record<string, TrackingEntry> {
   const out: Record<string, TrackingEntry> = {};
   const take = (code: string | null, node: unknown) => {
-    if (!code || !node || typeof node !== "object") return;
+    if (!code || out[code] || !node || typeof node !== "object" || Array.isArray(node)) return;
     const o = node as Record<string, unknown>;
-    let status = str(pick(o, "LAST_TRACKING", "LAST-TRACKING", "STATUT", "STATUS", "status", "statut", "last_status"));
-    let at = str(pick(o, "DATE", "date", "TIME", "time", "updated_at"));
+    const result = str(pick(o, "RESULT", "result"));
+    if (result && /^(error|erreur|ko)$/i.test(result)) return;
+    let status = str(pick(o, "STATUT", "LAST_TRACKING", "LAST-TRACKING", "STATUS", "status", "statut", "last_status"));
+    let at = str(pick(o, "TIME_STR", "DATE", "date", "updated_at")) ?? epochToIso(pick(o, "TIME", "time"));
     if (!status) {
       const history = pick(o, "HISTORY", "history", "TRACKING", "tracking");
       if (Array.isArray(history) && history.length > 0) {
         const last = history[history.length - 1] as Record<string, unknown>;
         if (last && typeof last === "object") {
           status = str(pick(last, "STATUT", "STATUS", "status", "statut", "comment"));
-          at = at ?? str(pick(last, "DATE", "date", "TIME", "time"));
+          at = at ?? str(pick(last, "TIME_STR", "DATE", "date")) ?? epochToIso(pick(last, "TIME", "time"));
         }
       }
     }
     if (status) out[code] = { statusRaw: status.slice(0, 120), at };
   };
-  if (Array.isArray(body)) {
-    for (const node of body) take(str(pick((node ?? {}) as Record<string, unknown>, "TRACKING-NUMBER", "tracking-number", "code")), node);
-  } else if (body && typeof body === "object") {
-    const obj = body as Record<string, unknown>;
-    for (const code of asked) if (code in obj) take(code, obj[code]);
-    const single = str(pick(obj, "TRACKING-NUMBER", "tracking-number"));
-    if (single) take(single, obj);
-    for (const v of Object.values(obj)) if (Array.isArray(v)) for (const node of v) {
-      take(str(pick((node ?? {}) as Record<string, unknown>, "TRACKING-NUMBER", "tracking-number", "code")), node);
+  const walk = (node: unknown, depth: number) => {
+    if (!node || typeof node !== "object" || depth > 4) return;
+    if (Array.isArray(node)) {
+      for (const item of node) {
+        if (item && typeof item === "object" && !Array.isArray(item)) take(trackingOf(item as Record<string, unknown>), item);
+      }
+      return;
     }
-  }
+    const obj = node as Record<string, unknown>;
+    for (const code of asked) if (code in obj) take(code, obj[code]);
+    const single = trackingOf(obj);
+    if (single) take(single, obj);
+    for (const v of Object.values(obj)) walk(v, depth + 1);
+  };
+  walk(body, 0);
   return out;
+}
+
+function epochToIso(v: unknown): string | null {
+  const n = num(v);
+  if (n === null || n < 1_000_000_000 || n > 10_000_000_000) return null;
+  return new Date(n * 1000).toISOString();
 }
 
 export function parseCities(body: unknown): OzonCityRow[] | null {
@@ -320,7 +347,12 @@ export function createHttpOzonClient(credentials: OzonCredentials, mode: "readon
         "parcel-replace": String(input.replace),
       };
       if (input.declaredValue !== null) form["parcel-declared-value"] = input.declaredValue.toFixed(2);
-      return classify(await post("add-parcel", form), parseParcelInfo);
+      const r = await post("add-parcel", form);
+      const result = classify(r, parseParcelInfo);
+      // جواب فيه خطأ معلن ليس نجاحاً، حتى لو أعاد رقم التتبع (الأجوبة الحقيقية مغلَّفة بعدة مستويات).
+      const declared = r.body !== null ? declaredError(r.body) : null;
+      if (result.kind === "ok" && declared) return { kind: "rejected", message: redact(declared), httpStatus: r.status };
+      return result;
     },
     async parcelInfo(trackingNumber) {
       const r = await post("parcel-info", { "tracking-number": trackingNumber });

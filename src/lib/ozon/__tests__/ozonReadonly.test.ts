@@ -101,3 +101,79 @@ describe("العميل الحقيقي في القراءة فقط", () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 });
+
+describe("أجوبة OzonExpress الحقيقية (الشكل كما رجع من الـAPI، بقيم مختلَقة)", () => {
+  const CODE = "MEK1000000001AA";
+  const parcelFound = {
+    CHECK_API: { RESULT: "SUCCESS", MESSAGE: "Valide API Key" },
+    "PARCEL-INFO": {
+      CUSTOMER: { RESULT: "SUCCESS", MESSAGE: "Valid Customer" },
+      RESULT: "SUCCESS",
+      MESSAGE: "Parcel Found",
+      INFOS: {
+        "TRACKING-NUMBER": CODE, RECEIVER: "x", PHONE: "0600000000", CITY_ID: "211", CITY_NAME: "Meknes",
+        ADDRESS: "x", PRICE: "1400", NOTE: "", "DELIVERED-PRICE": "35", "RETURNED-PRICE": "0", "REFUSED-PRICE": "0",
+      },
+    },
+  };
+  const parcelMissing = {
+    CHECK_API: { RESULT: "SUCCESS", MESSAGE: "Valide API Key" },
+    "PARCEL-INFO": { CUSTOMER: { RESULT: "SUCCESS", MESSAGE: "Valid Customer" }, RESULT: "ERROR", MESSAGE: "Invalid Tracking Number" },
+  };
+  const tracking = {
+    CHECK_API: { RESULT: "SUCCESS", MESSAGE: "Valide API Key" },
+    MODE: "MULTI",
+    RESULT: "SUCCESS",
+    MESSAGE: "Multiple tracking numbers detected",
+    "TRACKING-LIST": {
+      [CODE]: { RESULT: "SUCCESS", STATUT: "Livré", TIME: "1793045812", TIME_STR: "2026-10-26 20:16" },
+      TF0000000000ZZ9: { RESULT: "ERROR", MESSAGE: "Tracking number not found" },
+    },
+  };
+  const json = (b: unknown) => new Response(JSON.stringify(b), { status: 200, headers: { "content-type": "application/json" } });
+
+  test("parcel-info: الطرد داخل PARCEL-INFO.INFOS", async () => {
+    const { parseParcelInfo } = await import("@/lib/ozon/client");
+    expect(parseParcelInfo(parcelFound)).toEqual({
+      trackingNumber: CODE, cityId: 211, cityName: "Meknes", price: 1400, deliveredPrice: 35, returnedPrice: 0, refusedPrice: 0,
+    });
+    expect(parseParcelInfo(parcelMissing)).toBeNull();
+  });
+
+  test("tracking: TRACKING-LIST؛ الرقم غير الموجود يُهمل", async () => {
+    const { parseTracking } = await import("@/lib/ozon/client");
+    const { mapOzonStatus } = await import("@/lib/ozon/status");
+    const r = parseTracking(tracking, [CODE, "TF0000000000ZZ9"]);
+    expect(r).toEqual({ [CODE]: { statusRaw: "Livré", at: "2026-10-26 20:16" } });
+    expect(mapOzonStatus(r[CODE].statusRaw)).toBe("delivered");
+  });
+
+  test("العميل: موجود ← ok، «Invalid Tracking Number» ← not_found، «Invalid API Key» ← unknown (لا إعادة إرسال)", async () => {
+    let next: unknown = parcelFound;
+    vi.stubGlobal("fetch", vi.fn(async () => json(next)));
+    const client = createHttpOzonClient({ customerId: "12345", apiKey: KEY }, "readonly");
+    expect((await client.parcelInfo(CODE)).kind).toBe("ok");
+    next = parcelMissing;
+    expect((await client.parcelInfo(CODE)).kind).toBe("not_found");
+    next = { CHECK_API: { RESULT: "ERROR", MESSAGE: "Invalid API Key" } };
+    expect((await client.parcelInfo(CODE)).kind).toBe("unknown");
+    next = tracking;
+    const t = await client.tracking([CODE, "TF0000000000ZZ9"]);
+    expect(t).toMatchObject({ kind: "ok", value: { [CODE]: { statusRaw: "Livré" } } });
+  });
+});
+
+describe("add-parcel (live فقط): خطأ معلن ≠ نجاح", () => {
+  const input = {
+    trackingNumber: "TF1", receiver: "x", phone: "0600000000", cityId: 1, address: "x", note: "", price: 100,
+    declaredValue: null, nature: "x", stock: 0 as const, open: 1 as const, fragile: 0 as const, replace: 0 as const,
+  };
+  test("جواب مغلَّف بنجاح ← ok؛ نفس الشكل مع RESULT=ERROR ← rejected", async () => {
+    let next: unknown = { CHECK_API: { RESULT: "SUCCESS" }, "ADD-PARCEL": { RESULT: "SUCCESS", "NEW-PARCEL": { "TRACKING-NUMBER": "TF1", PRICE: "100" } } };
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(next), { status: 200 })));
+    const client = createHttpOzonClient({ customerId: "12345", apiKey: KEY }, "live");
+    expect((await client.addParcel(input)).kind).toBe("ok");
+    next = { CHECK_API: { RESULT: "SUCCESS" }, "ADD-PARCEL": { RESULT: "ERROR", MESSAGE: "Ville invalide", "TRACKING-NUMBER": "TF1" } };
+    expect(await client.addParcel(input)).toMatchObject({ kind: "rejected", message: "Ville invalide" });
+  });
+});
