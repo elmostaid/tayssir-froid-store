@@ -122,7 +122,12 @@ describe("بطاقة الإرسالية", () => {
   test("بعد الإنشاء: الطلبية لم تُعتبر مُرسلة، والطباعة متاحة بلا إنشاء جديد", () => {
     render(<OzonShipmentCard shipment={shipment([1, 2, 3, 4, 5].map((k) => parcel(k)))} orderStatus="preparing" owner canCreate deliverySummary="5 لم تُستلم بعد" />);
     expect(document.body.textContent).toContain("الطلبية لم تُعتبر مُرسلة بعد");
-    expect(screen.getByRole("link", { name: "طباعة التيكيتات 10×10" }).getAttribute("href")).toBe("/admin/orders/1/ozon-labels?format=10x10");
+    const primary = screen.getByRole("link", { name: /طباعة التيكيتات 100×100 \(الرسمي\)/ });
+    expect(primary.getAttribute("href")).toBe("/admin/orders/1/ozon-labels?format=10x10");
+    // الرسمي 100×100 هو الأول والأبرز؛ A4 احتياط فقط.
+    expect(screen.getAllByRole("link")[0]).toBe(primary);
+    expect(screen.getByRole("link", { name: "تيكيتات A4 (احتياط)" })).toBeTruthy();
+    expect(document.body.textContent).toContain("بالمقاس الحقيقي (100%");
     expect(screen.getByRole("link", { name: "بون التوصيل" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "متابعة" })).toBeNull();
     expect(document.querySelectorAll("[data-parcel-state]")).toHaveLength(5);
@@ -150,11 +155,19 @@ describe("بطاقة الإرسالية", () => {
     expect(document.body.textContent).toContain("3 من 5 سُلّمت · 1 رفضها الزبون · 1 راجعة");
     expect(screen.getAllByText("سُلّم")).toHaveLength(3);
     expect(screen.getByText("رفضه الزبون")).toBeTruthy();
+    const warn = document.querySelector("[data-partial-delivery]")!;
+    expect(warn.getAttribute("role")).toBe("alert");
+    expect(warn.textContent).toContain("تسليم جزئي: 3 من 5 كرطونات سُلّمت · 2 رجعت أو رفضها الزبون");
+    expect(warn.textContent).toContain("لا يمكن إلغاء الطلبية ولا تعليمها «راجعة»");
     rerender(<OzonShipmentCard shipment={shipment(parcels)} orderStatus="confirmed" owner canCreate deliverySummary="" />);
-    expect(document.body.textContent).toContain("انتهى التوصيل عند OzonExpress");
+    expect(document.querySelector("[data-partial-delivery]")).toBeTruthy();
     expect(document.body.textContent).not.toContain("يمكنك الآن تغيير حالة الطلبية");
+    // كل الكرطونات سُلّمت: لا تحذير «جزئي».
+    rerender(<OzonShipmentCard shipment={shipment(parcels.map((p) => ({ ...p, ozonStatus: "delivered" as const })))} orderStatus="confirmed" owner canCreate deliverySummary="" />);
+    expect(document.querySelector("[data-partial-delivery]")).toBeNull();
+    expect(document.body.textContent).toContain("انتهى التوصيل عند OzonExpress");
     rerender(<OzonShipmentCard shipment={shipment(parcels)} orderStatus="cancelled" owner canCreate deliverySummary="" />);
-    expect(screen.getByRole("alert").textContent).toContain("احذفها من لوحة OzonExpress");
+    expect(screen.getAllByRole("alert").map((a) => a.textContent).join()).toContain("احذفها من لوحة OzonExpress");
   });
 
   test("حساب الخدّام: يرى ويطبع ويحدّث التتبع فقط", () => {

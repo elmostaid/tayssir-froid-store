@@ -361,3 +361,66 @@ describe("محرّك المطابقة", () => {
     expect(r2.parcelGroups[0].kind).toBe("extra");
   });
 });
+
+describe("OzonExpress: المطابقة برقم التتبع أولاً", () => {
+  // زبون عندو جوج طلبيات مفتوحة بنفس المبلغ: بالهاتف وحدو غامضة.
+  const sameTwo = () => [
+    order({ finalTotalCents: 200000, cartonCount: 2, city: "مراكش", status: "shipped" }),
+    order({ finalTotalCents: 200000, cartonCount: 2, city: "مراكش", status: "shipped" }),
+  ];
+  const ozon = (over: Partial<OpenParcel>) =>
+    parcel({ codCents: 100000, city: "Marrakech", trackingCode: `TF2026${nextId}G1C1`, ...over });
+
+  it("بلا رقم تتبعنا (قديمة/BigDelivery): نفس الطريقة الحالية — غامضة", () => {
+    const [a, b] = sameTwo();
+    const r = matchParcels([ozon({}), ozon({})], [a, b]);
+    expect(r.orders).toHaveLength(0);
+    expect(r.parcelGroups[0]).toMatchObject({ kind: "ambiguous" });
+  });
+
+  it("برقم تتبعنا: كتمشي للطلبية الصحيحة حتى مع طلبية أخرى بنفس الهاتف والمبلغ", () => {
+    const [a, b] = sameTwo();
+    const ps = [ozon({ trackedOrderId: b.id, trackedCity: "Marrakech" }), ozon({ trackedOrderId: b.id, trackedCity: "Marrakech" })];
+    const r = matchParcels(ps, [a, b]);
+    expect(r.orders).toHaveLength(1);
+    expect(r.orders[0]).toMatchObject({ kind: "ready", order: { id: b.id }, codCents: 200000, city: "match", confidence: "high" });
+    expect(r.orders[0].evidence[0]).toMatch(/رقم التتبع ديال OzonExpress/);
+    expect(r.parcelGroups).toHaveLength(0);
+  });
+
+  it("رقم التتبع كيغلب الهاتف: الزبون بدّل الهاتف، والكرطونة كتلقى طلبيتها", () => {
+    const o = order({ finalTotalCents: 100000, cartonCount: 1, city: "مراكش", phoneKey: "611111111" });
+    const r = matchParcels([ozon({ phoneKey: "622222222", trackedOrderId: o.id, trackedCity: "Marrakech" })], [o]);
+    expect(r.orders[0]).toMatchObject({ kind: "ready", order: { id: o.id } });
+  });
+
+  it("نفس قواعد الحساب: مبلغ ناقص برقم التتبع = كتسنى، ماشي جاهزة", () => {
+    const o = order({ finalTotalCents: 300000, cartonCount: 3, city: "مراكش" });
+    const r = matchParcels([ozon({ trackedOrderId: o.id, trackedCity: "Marrakech" })], [o]);
+    expect(r.orders[0]).toMatchObject({ kind: "waiting", missingCents: 200000 });
+  });
+
+  it("كرطونة برقم تتبعنا + كرطونة BigDelivery لنفس الزبون: كل وحدة بطريقتها", () => {
+    const tracked = order({ finalTotalCents: 100000, cartonCount: 1, city: "مراكش" });
+    const other = order({ finalTotalCents: 45000, cartonCount: 1, city: "مراكش" });
+    const r = matchParcels(
+      [ozon({ trackedOrderId: tracked.id, trackedCity: "Marrakech" }), parcel({ codCents: 45000, city: "Marrakech" })],
+      [tracked, other],
+    );
+    expect(r.orders.map((v) => [v.order.id, v.codCents]).sort()).toEqual([[other.id, 45000], [tracked.id, 100000]].sort());
+    expect(r.orders.find((v) => v.order.id === other.id)!.evidence[0]).toMatch(/الهاتف مطابق/);
+  });
+
+  it("الربط اليدوي ديال المالك كيبقى هو الأول", () => {
+    const [a, b] = sameTwo();
+    const r = matchParcels([ozon({ trackedOrderId: b.id, manualOrderId: a.id }), ozon({ trackedOrderId: b.id, manualOrderId: a.id })], [a, b]);
+    expect(r.orders[0]).toMatchObject({ order: { id: a.id }, manual: true });
+  });
+
+  it("طلبية مسوّاة: كرطونة برقم تتبعها ما كتعاودش تتسوّى", () => {
+    const o = order({ finalTotalCents: 100000, cartonCount: 1, settled: true });
+    const r = matchParcels([ozon({ trackedOrderId: o.id })], [o]);
+    expect(r.orders).toHaveLength(0);
+    expect(r.parcelGroups[0]).toMatchObject({ kind: "extra" });
+  });
+});

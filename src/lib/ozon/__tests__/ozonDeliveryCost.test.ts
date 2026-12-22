@@ -21,10 +21,11 @@ const { extractPdfTextItems } = await import("@/lib/settlements/pdfText");
 const { parseOzonExpressInvoice } = await import("@/lib/settlements/ozonExpressInvoice");
 const store = await import("@/lib/settlements/settlementStore");
 const { buildFakeOzonExpressPdf } = await import("@/lib/settlements/__tests__/fakeOzonExpressPdf");
+const { restockOrderInTrx, DeliveredParcelsError } = await import("@/lib/orders/restockOrder");
 
 const RUN = String(Date.now()).slice(-6);
 const PHONE = `0677${RUN}`;
-/** زبون آخر لاختبار الفاتورة: المطابقة بالهاتف، وطلبيات مفتوحة متعددة بنفس الهاتف تُربط باليد. */
+/** زبون آخر لاختبار منع إرجاع المخزون بعد تسليم جزئي. */
 const PHONE2 = `0688${RUN}`;
 const SKU = `OZF-${RUN}`;
 const ACTOR = "owner-fee@test.local";
@@ -136,7 +137,7 @@ describe("مصاريف التوصيل 0 درهم ≠ غير محدَّدة", () 
 
 describe("التكلفة الفعلية = مجموع رسوم الكرطونات فالفاتورة، لا تعريفة الـAPI", () => {
   test("بعد الإنشاء والتتبع حتى «Livré»: التكلفة الفعلية تبقى غير مسجَّلة رغم التقدير", async () => {
-    const orderId = await manualOrder(0, "حي التكلفة، زنقة 2", PHONE2);
+    const orderId = await manualOrder(0, "حي التكلفة، زنقة 2");
     const r = await ship.createOzonShipment({ orderId, cityId, parcelCount: 5, codMode: "equal", actor: ACTOR }, client);
     if (!r.ok) throw new Error(r.error);
     const s0 = (await ship.getActiveShipment(orderId))!;
@@ -159,7 +160,7 @@ describe("التكلفة الفعلية = مجموع رسوم الكرطونات
       number: `VRT-N-${RUN}-FREE`,
       date: day(2),
       parcels: s.parcels.map((p, i) => ({
-        code: p.trackingNumber, suffix: "", phone: PHONE2, city: "Marrakech",
+        code: p.trackingNumber, suffix: "", phone: PHONE, city: "Marrakech",
         cod: p.codCents / 100, fee: fees[i], pickup: day(1), delivery: day(2),
       })),
     });
@@ -172,8 +173,12 @@ describe("التكلفة الفعلية = مجموع رسوم الكرطونات
     if (!("invoiceId" in reg)) throw new Error("register");
     invoiceId = reg.invoiceId;
 
+    // نفس الهاتف عندو 3 طلبيات مفتوحة أخرى (وحدة بنفس المبلغ 4,970): بالهاتف وحدو غامضة،
+    // ولكن رقم التتبع اللي أنشأناه كيحدد الطلبية مباشرة.
     const v = (await store.computeBoard()).orders.find((x) => x.order.id === orderId);
     expect(v).toBeDefined();
+    expect(v!.evidence[0]).toContain("رقم التتبع ديال OzonExpress");
+    expect(v!.parcels).toHaveLength(5);
     expect(v!.feeCents).toBe(19_500);
     const res = await store.applySettlements({ readyOrderIds: [orderId], approvedOrderIds: [orderId], actor: ACTOR });
     expect(res.applied).toHaveLength(1);
@@ -183,5 +188,64 @@ describe("التكلفة الفعلية = مجموع رسوم الكرطونات
     expect(Math.round(Number(after.actual_delivery_cost) * 100)).not.toBe(s.estimatedFeeCents);
     expect(after.delivery_fee).toBe("0.00"); // المحصَّل من الزبون يبقى 0.
     expect((await ship.loadOrderForShipping(orderId))!.actualDeliveryCostCents).toBe(19_500);
+  });
+});
+
+describe("تسليم جزئي: لا إرجاع لمخزون الطلبية كاملة", () => {
+  const stock = async () =>
+    (await sql<{ s: number }[]>`select stock_quantity as s from public.products where id = ${productId}`)[0].s;
+
+  test("3 من 5 سُلّمت: الإلغاء و«راجعة» مرفوضان، المخزون لا يتحرك، وإلغاء الربط مرفوض", async () => {
+    const orderId = await manualOrder(30, "حي الجزئي", PHONE2);
+    const r = await ship.createOzonShipment({ orderId, cityId, parcelCount: 5, codMode: "equal", actor: ACTOR }, client);
+    if (!r.ok) throw new Error(r.error);
+    const s = (await ship.getActiveShipment(orderId))!;
+    await sql`update public.ozon_parcels set ozon_status = 'delivered' where shipment_id = ${s.id} and seq <= 3`;
+    await sql`update public.ozon_parcels set ozon_status = 'returned' where shipment_id = ${s.id} and seq > 3`;
+    const before = await stock();
+
+    for (const target of ["returned", "cancelled"] as const) {
+      const err = await sql
+        .begin((trx) => restockOrderInTrx(trx, orderId, ACTOR, null, target, target === "cancelled" ? "customer_cancelled" : null))
+        .catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(DeliveredParcelsError);
+      expect(err).toMatchObject({ delivered: 3, total: 5 });
+    }
+    expect(await stock()).toBe(before);
+    expect((await orderRow(orderId)).status).toBe("confirmed");
+    expect(await ship.cancelOzonShipment(s.id, ACTOR, "محاولة")).toMatchObject({ ok: false });
+    expect(await ship.getActiveShipment(orderId)).not.toBeNull();
+  });
+
+  test("لا كرطونة سُلّمت (كلها راجعة): «راجعة» تُرجع المخزون كالعادة", async () => {
+    const orderId = await manualOrder(30, "حي الراجعة", PHONE2);
+    const r = await ship.createOzonShipment({ orderId, cityId, parcelCount: 2, codMode: "equal", actor: ACTOR }, client);
+    if (!r.ok) throw new Error(r.error);
+    const s = (await ship.getActiveShipment(orderId))!;
+    await sql`update public.ozon_parcels set ozon_status = 'returned' where shipment_id = ${s.id}`;
+    const before = await stock();
+    await sql.begin((trx) => restockOrderInTrx(trx, orderId, ACTOR, null, "returned", null));
+    expect(await stock()).toBe(before + 5);
+    expect((await orderRow(orderId)).status).toBe("returned");
+  });
+});
+
+describe("حفظ تعديل محتوى الطلب يحافظ على 0 وعلى «غير محدَّدة»", () => {
+  test("NULL يبقى NULL (والمجموع النهائي فارغ)، و0 يبقى 0", async () => {
+    const { updateOrderLines } = await import("@/lib/orders/updateOrderLines");
+    const unset = await websiteOrder(null);
+    const free = await websiteOrder(0);
+    for (const [id, fee] of [[unset, null], [free, 0]] as const) {
+      const r = await updateOrderLines({
+        orderId: id,
+        items: [{ productId, variantId: null, quantity: 4 }],
+        deliveryFee: fee,
+        changedByEmail: ACTOR,
+        acknowledgeBelowCost: false,
+      });
+      expect(r).toMatchObject({ ok: true });
+    }
+    expect(await orderRow(unset)).toMatchObject({ delivery_fee: null, final_total: null });
+    expect(await orderRow(free)).toMatchObject({ delivery_fee: "0.00", final_total: "3976.00" });
   });
 });

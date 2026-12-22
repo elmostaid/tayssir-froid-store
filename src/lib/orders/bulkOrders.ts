@@ -1,6 +1,6 @@
 import type { Sql, TransactionSql } from "postgres";
 import { sql } from "@/lib/db";
-import { restockOrderInTrx } from "@/lib/orders/restockOrder";
+import { DeliveredParcelsError, deliveredParcelsMessage, restockOrderInTrx } from "@/lib/orders/restockOrder";
 import {
   CANCELLATION_REASONS,
   CANCELLATION_REASON_REQUIRING_NOTE,
@@ -232,6 +232,8 @@ export async function runBulkOrders(
       const message = error instanceof Error ? error.message : String(error);
       if (message === "ALREADY_RESTOCKED") {
         outcome = { orderId, orderNumber: null, result: "skipped", reason: "already_cancelled" };
+      } else if (error instanceof DeliveredParcelsError) {
+        outcome = { orderId, orderNumber: null, result: "failed", error: deliveredParcelsMessage(error.delivered, error.total) };
       } else {
         console.error(`runBulkOrders: فشل الطلب ${orderId}`, error);
         outcome = { orderId, orderNumber: null, result: "failed", error: "تعذّر التنفيذ (مشكلة اتصال أو تعارض) — لم يتغيّر شيء في هذه الطلبية." };

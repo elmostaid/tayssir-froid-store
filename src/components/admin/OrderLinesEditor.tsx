@@ -54,7 +54,11 @@ export function OrderLinesEditor({
   lineErrors,
 }: {
   initialLines: EditableLine[];
-  initialDeliveryFee: number;
+  /**
+   * null = مصاريف غير محدَّدة بعد (طلبية الموقع). تبقى فارغة ولا تتحوّل إلى 0:
+   * الصفر قيمة صحيحة (توصيل مجاني)، وغير المحدَّد شيء آخر.
+   */
+  initialDeliveryFee: number | null;
   disabled?: boolean;
   deliveryFeeLabel?: string;
   /** يُبلَّغ به الأب عند كل تغيير (لحفظ مسودّة الطلب اليدوي). اختياري. */
@@ -76,7 +80,7 @@ export function OrderLinesEditor({
   }
   const markEdited = (productId: number) =>
     setEditedSinceError((current) => (current.has(productId) ? current : new Set(current).add(productId)));
-  const [deliveryFee, setDeliveryFee] = useState(initialDeliveryFee);
+  const [deliveryFee, setDeliveryFee] = useState<number | null>(initialDeliveryFee);
   const [term, setTerm] = useState("");
   const [results, setResults] = useState<ProductSearchResult[]>([]);
   const [searchError, setSearchError] = useState<string | null>(null);
@@ -86,7 +90,7 @@ export function OrderLinesEditor({
   const [acknowledgedBelowCost, setAcknowledgedBelowCost] = useState(false);
 
   useEffect(() => {
-    onChange?.(lines, deliveryFee);
+    onChange?.(lines, deliveryFee ?? 0);
   }, [lines, deliveryFee, onChange]);
 
   // ## البحث لا يُسقط الصفحة أبداً
@@ -194,7 +198,7 @@ export function OrderLinesEditor({
       lossPerUnit: (line.purchasePrice ?? 0) - line.unitPrice,
       lossTotal: ((line.purchasePrice ?? 0) - line.unitPrice) * line.quantity,
     }));
-  const finalTotal = itemsSubtotal + deliveryFee;
+  const finalTotal = deliveryFee === null ? null : itemsSubtotal + deliveryFee;
   const grossProfit = itemsSubtotal - knownCost;
 
   return (
@@ -392,9 +396,17 @@ export function OrderLinesEditor({
             name="deliveryFee"
             min={0}
             step="0.01"
-            value={deliveryFee}
+            value={deliveryFee ?? ""}
+            placeholder={deliveryFee === null ? "غير محدَّدة" : undefined}
             disabled={disabled}
-            onChange={(event) => setDeliveryFee(Math.max(0, Number(event.target.value) || 0))}
+            onChange={(event) =>
+              setDeliveryFee(
+                // حقل فارغ لطلبية بلا مصاريف محدَّدة يبقى «غير محدَّد» (لا 0).
+                event.target.value.trim() === "" && initialDeliveryFee === null
+                  ? null
+                  : Math.max(0, Number(event.target.value) || 0)
+              )
+            }
             className="min-h-10 w-32 rounded-lg border border-neutral-300 px-2 text-sm tabular-nums"
           />
         </label>
@@ -406,11 +418,21 @@ export function OrderLinesEditor({
           </dd>
           <dt className="text-neutral-600">التوصيل</dt>
           <dd className="text-left">
-            <Money value={deliveryFee} muted />
+            {deliveryFee === null ? (
+              <span className="text-xs text-amber-700" data-fee-unset>
+                غير محدَّدة
+              </span>
+            ) : (
+              <Money value={deliveryFee} muted />
+            )}
           </dd>
           <dt className="font-semibold text-neutral-800">المجموع النهائي</dt>
           <dd className="text-left text-base font-bold tabular-nums text-brand-orange">
-            {formatMad(finalTotal)}
+            {finalTotal === null ? (
+              <span className="text-xs font-semibold text-amber-700">بعد تحديد مصاريف التوصيل</span>
+            ) : (
+              formatMad(finalTotal)
+            )}
           </dd>
           <dt className="border-t border-neutral-200 pt-1 text-neutral-600">تكلفة شراء السلع</dt>
           <dd className="border-t border-neutral-200 pt-1 text-left">

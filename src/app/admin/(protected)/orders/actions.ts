@@ -15,7 +15,7 @@ import {
 } from "@/lib/orders/orderStatus";
 import { sendDeferredPurchase } from "@/lib/pixel/sendDeferredPurchase";
 import { revalidateCatalog } from "@/lib/queries/catalogCache";
-import { restockOrderInTrx } from "@/lib/orders/restockOrder";
+import { DeliveredParcelsError, deliveredParcelsMessage, restockOrderInTrx } from "@/lib/orders/restockOrder";
 import { previewBulkOrders, runBulkOrders } from "@/lib/orders/bulkOrders";
 import {
   BULK_ACTIONS,
@@ -321,6 +321,9 @@ async function restockOrderInternal(
     }
     if (error instanceof Error && error.message === "ORDER_NOT_FOUND") {
       return { error: "الطلب غير موجود." };
+    }
+    if (error instanceof DeliveredParcelsError) {
+      return { error: deliveredParcelsMessage(error.delivered, error.total) };
     }
     console.error("restockOrderInternal: خطأ غير متوقع", error);
     return { error: "تعذّر تنفيذ الإجراء حالياً بسبب مشكلة تقنية." };

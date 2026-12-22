@@ -569,6 +569,11 @@ export async function retryFailedParcels(shipmentId: number, client: OzonClient)
 export async function cancelOzonShipment(shipmentId: number, actor: string, reason: string): Promise<{ ok: boolean; error?: string }> {
   const text = reason.trim();
   if (text.length < 3) return { ok: false, error: "اكتب السبب (مثلاً: مدينة خاطئة، حذفتُها من لوحة OzonExpress)." };
+  // كرطونة سُلّمت: الربط يبقى (وإلا صار إلغاء الطلبية وإرجاع مخزونها كاملاً ممكناً).
+  const [d] = await sql<{ n: number }[]>`
+    select count(*)::int as n from public.ozon_parcels
+    where shipment_id = ${shipmentId} and request_state = 'created' and ozon_status = 'delivered'`;
+  if (d.n > 0) return { ok: false, error: `لا يمكن إلغاء الربط: الزبون تسلّم ${d.n} كرطونة عند OzonExpress.` };
   const r = await sql`
     update public.ozon_shipments set status = 'cancelled', cancelled_at = now(), cancelled_by = ${actor}, cancel_reason = ${text.slice(0, 300)}
     where id = ${shipmentId} and status = 'active'

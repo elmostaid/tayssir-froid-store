@@ -19,7 +19,8 @@ export function OrderItemsEditForm({
 }: {
   orderId: number;
   lines: EditableLine[];
-  deliveryFee: number;
+  /** null = غير محدَّدة بعد (تبقى كذلك عند الحفظ)، 0 = توصيل مجاني. */
+  deliveryFee: number | null;
   /** سبب منع التعديل، إن وُجد (طلب ملغى أو راجع). */
   lockedReason: string | null;
 }) {

@@ -40,6 +40,13 @@ export type OpenParcel = {
   pickupDate: string | null;
   /** ربط يدوي من المالك بطلبية بعينها (يتجاوز البحث بالهاتف، ولا يُطبَّق إلا بموافقة). */
   manualOrderId?: number | null;
+  /**
+   * كرطونة OzonExpress برقم تتبع أنشأناه نحن لهاد الطلبية (جدول ozon_parcels):
+   * الربط بالرقم أولاً، قبل الهاتف. الكرطونات القديمة وBigDelivery بلا هاد الحقل.
+   */
+  trackedOrderId?: number | null;
+  /** مدينة OzonExpress اللي اخترناها فالإرسال (للمقارنة مع مدينة الفاتورة). */
+  trackedCity?: string | null;
 };
 
 export type CandidateOrder = {
@@ -225,8 +232,12 @@ function exactSubsets(parcels: OpenParcel[], target: Cents): OpenParcel[][] {
   return out;
 }
 
+const sameName = (a: string | null | undefined, b: string | null | undefined) =>
+  !!a && !!b && a.trim().toLowerCase() === b.trim().toLowerCase();
+
 function cityOf(parcels: OpenParcel[], order: CandidateOrder): CityCheck {
-  const checks = parcels.map((p) => compareCities(p.city, order.city));
+  // كرطونة برقم تتبعنا: المدينة اللي اخترناها فالإرسال هي المرجع.
+  const checks = parcels.map((p) => (sameName(p.city, p.trackedCity) ? "match" : compareCities(p.city, order.city)));
   if (checks.includes("match")) return "match";
   if (checks.includes("differ")) return "differ";
   return "unknown";
@@ -236,9 +247,14 @@ function matchEvidence(
   order: CandidateOrder,
   parcels: OpenParcel[],
   codCents: Cents,
-  city: CityCheck
+  city: CityCheck,
+  tracked = false
 ): string[] {
-  const out = ["الهاتف مطابق (آخر 9 أرقام)."];
+  const out = [
+    tracked
+      ? "رقم التتبع ديال OzonExpress هو اللي أنشأناه لهاد الطلبية."
+      : "الهاتف مطابق (آخر 9 أرقام).",
+  ];
   if (order.finalTotalCents !== null) {
     out.push(
       codCents === order.finalTotalCents
@@ -275,6 +291,8 @@ export type JudgeOptions = {
   manual?: boolean;
   /** الطلبية تسجّلات من بعد الإرسال بهاد عدد الأيام. */
   lateDays?: number;
+  /** مربوطة برقم التتبع اللي أنشأناه (OzonExpress). */
+  tracked?: boolean;
 };
 
 export function judgeOrder(order: CandidateOrder, parcels: OpenParcel[], opts: JudgeOptions = {}): OrderVerdict {
@@ -284,7 +302,7 @@ export function judgeOrder(order: CandidateOrder, parcels: OpenParcel[], opts: J
   const reasons: string[] = [];
   const issues: VerdictIssue[] = [];
   const confidenceNotes: string[] = [];
-  const evidence = matchEvidence(order, parcels, codCents, city);
+  const evidence = matchEvidence(order, parcels, codCents, city, opts.tracked === true);
   const base = {
     evidence,
     preselect: false,
@@ -501,16 +519,30 @@ export function matchParcels(
 
   // 0) الربط اليدوي من المالك: كيتجاوز البحث بالهاتف، والحكم كيبقى نفس الحكم
   //    (المبلغ، الحالة، الكرطونات)، ودايماً «تحتاج قرارك».
+  //    1) رقم التتبع ديال OzonExpress اللي أنشأناه لطلبية: كيتجاوز البحث بالهاتف،
+  //    والحكم نفس الحكم (المبلغ بالسنتيم، الحالة، عدد الكرطونات).
   const pinned = new Map<number, OpenParcel[]>();
+  const tracked = new Map<number, OpenParcel[]>();
   const free: OpenParcel[] = [];
   for (const p of openParcels) {
     if (p.manualOrderId) pinned.set(p.manualOrderId, [...(pinned.get(p.manualOrderId) ?? []), p]);
+    else if (p.trackedOrderId) tracked.set(p.trackedOrderId, [...(tracked.get(p.trackedOrderId) ?? []), p]);
     else free.push(p);
   }
-  for (const [orderId, ps] of pinned) {
+  for (const [orderId, ps] of tracked) {
+    // ربط يدوي سابق لنفس الطلبية بكرطونات أخرى: كلها كتمشي مع الربط اليدوي (قرار المالك).
+    if (pinned.has(orderId)) pinned.set(orderId, [...pinned.get(orderId)!, ...ps]);
+  }
+  const judgeLinked = (orderId: number, ps: OpenParcel[], how: "manual" | "tracked") => {
     const order = candidateOrders.find((o) => o.id === orderId);
+    const who = how === "manual" ? "مربوطة بيدك" : "رقم التتبع ديالها";
     if (!order) {
-      parcelGroups.push({ kind: "unmatched", parcels: ps, candidates: [], reason: "مربوطة بيدك بطلبية ما بقاتش موجودة — فك الربط." });
+      parcelGroups.push({
+        kind: "unmatched",
+        parcels: ps,
+        candidates: [],
+        reason: how === "manual" ? "مربوطة بيدك بطلبية ما بقاتش موجودة — فك الربط." : "رقم التتبع ديال طلبية ما بقاتش موجودة.",
+      });
     } else if (order.settled) {
       const fits = extraCartonFits(ps, order);
       parcelGroups.push({
@@ -518,14 +550,18 @@ export function matchParcels(
         parcels: ps,
         candidates: [order],
         reason: fits
-          ? "مربوطة بيدك بطلبية سبق تسويتها: كرطونة زايدة بلا تحصيل — تقدر تزيد تكلفتها."
-          : "مربوطة بيدك بطلبية سبق تسويتها — فك الربط.",
+          ? `${who} لطلبية سبق تسويتها: كرطونة زايدة بلا تحصيل — تقدر تزيد تكلفتها.`
+          : how === "manual"
+            ? "مربوطة بيدك بطلبية سبق تسويتها — فك الربط."
+            : `رقم التتبع ديال ${order.orderNumber} اللي سبق تسويتها — شوفها بيدك.`,
         extraFor: fits ? order : undefined,
       });
     } else {
-      orders.push(judgeOrder(order, ps, { manual: true }));
+      orders.push(judgeOrder(order, ps, how === "manual" ? { manual: true } : { tracked: true }));
     }
-  }
+  };
+  for (const [orderId, ps] of pinned) judgeLinked(orderId, ps, "manual");
+  for (const [orderId, ps] of tracked) if (!pinned.has(orderId)) judgeLinked(orderId, ps, "tracked");
 
   const byPhone = new Map<string, OpenParcel[]>();
   const noPhone: OpenParcel[] = [];
@@ -538,7 +574,7 @@ export function matchParcels(
 
   for (const [key, group] of byPhone) {
     // طلبية مربوطة يدوياً بكرطونات أخرى ما كتدخلش فالبحث بالهاتف.
-    const all = candidateOrders.filter((o) => o.phoneKey === key && !pinned.has(o.id));
+    const all = candidateOrders.filter((o) => o.phoneKey === key && !pinned.has(o.id) && !tracked.has(o.id));
 
     // التسلسل الزمني: الطلبية كتكون قبل خروج الكرطونة (ولا نفس النهار)، وماشي
     // أقدم منها بأكثر من 45 يوم. طلبية تسجّلات من بعد ما خرجات الكرطونة ماشي

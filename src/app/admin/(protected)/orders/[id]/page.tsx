@@ -403,7 +403,7 @@ export default async function AdminOrderDetailPage({ params }: Props) {
           <OrderItemsEditForm
             orderId={order.id}
             lines={editableLines}
-            deliveryFee={order.deliveryFee ? Number(order.deliveryFee) : 0}
+            deliveryFee={order.deliveryFee === null ? null : Number(order.deliveryFee)}
             lockedReason={editLockedReason}
           />
         </div>

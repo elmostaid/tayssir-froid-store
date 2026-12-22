@@ -49,6 +49,9 @@ export function OzonShipmentCard({
   const incomplete = !complete || !shipment.deliveryNoteSaved;
   const pickedUp = parcels.some((p) => p.ozonStatus && p.ozonStatus !== "new");
   const finished = parcels.some((p) => p.ozonStatus === "delivered" || p.ozonStatus === "refused" || p.ozonStatus === "returned");
+  const delivered = parcels.filter((p) => p.ozonStatus === "delivered").length;
+  const back = parcels.filter((p) => p.ozonStatus === "refused" || p.ozonStatus === "returned").length;
+  const partial = delivered > 0 && delivered < created;
   const orderGone = orderStatus === "cancelled" || orderStatus === "returned";
   const notShippedYet = ["confirmed", "preparing"].includes(orderStatus);
   const labelHref = (format: string) => `/admin/orders/${shipment.orderId}/ozon-labels?format=${format}`;
@@ -66,10 +69,22 @@ export function OzonShipmentCard({
           الطلبية {orderStatus === "cancelled" ? "ملغاة" : "راجعة"} ولها طرود مسجّلة عند OzonExpress: احذفها من لوحة OzonExpress، ثم «إلغاء الربط» هنا.
         </p>
       )}
-      {!orderGone && complete && notShippedYet && (
+      {partial && (
+        <div role="alert" data-partial-delivery className="rounded-lg border-2 border-amber-500 bg-amber-50 p-2 text-sm text-amber-900">
+          <p className="font-bold">
+            ⚠ تسليم جزئي: {delivered} من {created} كرطونات سُلّمت
+            {back > 0 && <> · {back} رجعت أو رفضها الزبون</>}.
+          </p>
+          <p className="mt-1 text-xs leading-relaxed">
+            لا يمكن إلغاء الطلبية ولا تعليمها «راجعة»: ذلك يُرجع مخزون الطلبية كاملة، والزبون تسلّم جزءاً منها. لإرجاع
+            الكرطونات الراجعة وحدها إلى المخزون حين تصلك، أنقص كمياتها من «تعديل محتوى الطلب».
+          </p>
+        </div>
+      )}
+      {!orderGone && complete && notShippedYet && !partial && (
         <p className={`rounded-lg p-2 text-sm ${pickedUp ? "bg-sky-50 text-sky-800" : "bg-amber-50 text-amber-800"}`}>
           {finished
-            ? "انتهى التوصيل عند OzonExpress لبعض الكرطونات (انظر التتبع) — حدّث حالة الطلبية بنفسك. «راجع» وحدها تُرجع المخزون."
+            ? "انتهى التوصيل عند OzonExpress (انظر التتبع) — حدّث حالة الطلبية بنفسك."
             : pickedUp
               ? "استلمها OzonExpress — يمكنك الآن تغيير حالة الطلبية إلى «تم الإرسال»."
               : "الطرود مسجّلة عند OzonExpress، والطلبية لم تُعتبر مُرسلة بعد: غيّر الحالة إلى «تم الإرسال» حين يستلمها الموزّع."}
@@ -119,14 +134,18 @@ export function OzonShipmentCard({
       <div className="flex flex-wrap gap-2">
         {shipment.deliveryNoteSaved && (
           <>
-            <FreshPdfLink href={labelHref("10x10")} className="min-h-10 rounded-full bg-neutral-800 px-4 py-2 text-xs font-semibold text-white">
-              طباعة التيكيتات 10×10
-            </FreshPdfLink>
-            <FreshPdfLink href={labelHref("a4")} className="min-h-10 rounded-full border border-neutral-300 px-4 py-2 text-xs font-semibold text-neutral-700">
-              التيكيتات A4
+            {/* الطباعة الرئيسية: التيكيت الرسمي 100×100 مم لطابعة التيكيتات. */}
+            <FreshPdfLink
+              href={labelHref("10x10")}
+              className="flex min-h-12 w-full items-center justify-center rounded-full bg-neutral-900 px-5 py-3 text-sm font-bold text-white"
+            >
+              🖨 طباعة التيكيتات 100×100 (الرسمي)
             </FreshPdfLink>
             <FreshPdfLink href={labelHref("standard")} className="min-h-10 rounded-full border border-neutral-300 px-4 py-2 text-xs font-semibold text-neutral-700">
               بون التوصيل
+            </FreshPdfLink>
+            <FreshPdfLink href={labelHref("a4")} className="min-h-10 rounded-full border border-neutral-200 px-4 py-2 text-xs text-neutral-500">
+              تيكيتات A4 (احتياط)
             </FreshPdfLink>
           </>
         )}
@@ -165,7 +184,10 @@ export function OzonShipmentCard({
         <p className="text-[11px] text-neutral-500">«متابعة» تتحقق أولاً من كل كرطونة بلا جواب، ولا تُنشئ أي طرد مكرّر.</p>
       )}
       {shipment.deliveryNoteSaved && (
-        <p className="text-[11px] text-neutral-500">إعادة الطباعة تفتح نفس البون والتيكيتات — لا تُنشئ طروداً ولا بوناً جديداً.</p>
+        <p className="text-[11px] text-neutral-500">
+          التيكيت الرسمي لـOzonExpress بمقاس 100×100 مم: اطبعه بالمقاس الحقيقي (100%، بلا «ملاءمة للصفحة»). إعادة الطباعة تفتح نفس
+          البون والتيكيتات — لا تُنشئ طروداً ولا بوناً جديداً.
+        </p>
       )}
 
       {owner && (

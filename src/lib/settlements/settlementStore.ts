@@ -179,13 +179,24 @@ async function loadOpenParcels(db: Db): Promise<OpenParcel[]> {
       carrier_status_raw: string | null;
       pickup_date: string | null;
       manual_order_id: number | null;
+      tracked_order_id: number | null;
+      tracked_city: string | null;
     }[]
   >`
     select p.id, p.invoice_id, i.invoice_number, p.tracking_code, p.phone_key, p.city,
       p.cod_amount, p.fee, p.carrier_status, p.carrier_status_raw, p.pickup_date::text as pickup_date,
-      p.manual_order_id
+      p.manual_order_id, t.order_id as tracked_order_id, t.city_name as tracked_city
     from public.carrier_parcels p
     join public.carrier_invoices i on i.id = p.invoice_id
+    -- كرطونات OzonExpress برقم تتبع أنشأناه نحن: الطلبية معروفة بالرقم، قبل الهاتف.
+    left join lateral (
+      select s.order_id, s.city_name
+      from public.ozon_parcels op
+      join public.ozon_shipments s on s.id = op.shipment_id
+      where p.carrier = 'ozonexpress' and op.request_state = 'created'
+        and op.tracking_number = upper(p.tracking_code)
+      limit 1
+    ) t on true
     where p.active and p.settlement_id is null and i.status = 'active'
     order by p.invoice_id, p.line_no
   `;
@@ -202,6 +213,8 @@ async function loadOpenParcels(db: Db): Promise<OpenParcel[]> {
     statusRaw: r.carrier_status_raw,
     pickupDate: r.pickup_date,
     manualOrderId: r.manual_order_id === null ? null : Number(r.manual_order_id),
+    trackedOrderId: r.tracked_order_id === null ? null : Number(r.tracked_order_id),
+    trackedCity: r.tracked_city,
   }));
 }
 
@@ -273,7 +286,9 @@ async function loadCandidates(
 export async function computeBoard(db: Db = sql, lock = false): Promise<MatchingResult> {
   const parcels = await loadOpenParcels(db);
   const keys = [...new Set(parcels.map((p) => p.phoneKey).filter((k): k is string => k !== null))];
-  const pinnedIds = [...new Set(parcels.map((p) => p.manualOrderId).filter((id): id is number => !!id))];
+  const pinnedIds = [
+    ...new Set(parcels.flatMap((p) => [p.manualOrderId, p.trackedOrderId]).filter((id): id is number => !!id)),
+  ];
   const candidates = await loadCandidates(db, keys, lock, pinnedIds);
   const result = matchParcels(parcels, candidates);
 
