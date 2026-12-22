@@ -1,5 +1,5 @@
 import { getOzonClient } from "@/lib/ozon";
-import { canCreateParcels, ozonMode } from "@/lib/ozon/config";
+import { canCreateForOrder, canCreateParcels, ozonMode } from "@/lib/ozon/config";
 import {
   cityOptionsFor,
   describeDelivery,
@@ -62,7 +62,29 @@ async function panelBody(
   }
   if (!owner) return <p className="text-sm text-neutral-500">لم تُنشأ طرود لهذه الطلبية بعد.</p>;
   if (!client || !canCreateParcels(mode)) {
-    return <p className="text-sm text-neutral-500">الإنشاء غير مفعّل في هذه البيئة (OZON_MODE={mode}).</p>;
+    return (
+      <p className="text-sm text-neutral-500">
+        {mode === "readonly"
+          ? (
+              <>
+                وضع القراءة فقط: لا يُنشأ أي طرد من هنا. فحص أي طرد برقمه من{" "}
+                <a href="/admin/tools/ozon" className="font-semibold text-brand-turquoise-dark underline">
+                  «فحص OzonExpress»
+                </a>
+                .
+              </>
+            )
+          : `الإنشاء غير مفعّل في هذه البيئة (OZON_MODE=${mode}).`}
+        {!client && mode !== "mock" && " مفاتيح OzonExpress غير مضبوطة."}
+      </p>
+    );
+  }
+  if (!canCreateForOrder(mode, order.orderNumber)) {
+    return (
+      <p className="text-sm text-neutral-600" data-pilot-locked>
+        الإنشاء الحقيقي مقصور الآن على طلبيات التجربة المكتوبة في OZON_LIVE_ORDERS — {order.orderNumber} ليست منها.
+      </p>
+    );
   }
   const blockers = shippingBlockers(order);
   if (blockers.length > 0) {

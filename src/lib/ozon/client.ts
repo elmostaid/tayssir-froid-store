@@ -78,7 +78,14 @@ export interface OzonClient {
   addDeliveryNote(): Promise<CallResult<{ ref: string }>>;
   addParcelsToDeliveryNote(ref: string, codes: string[]): Promise<CallResult<null>>;
   saveDeliveryNote(ref: string): Promise<CallResult<null>>;
+  /**
+   * قراءة فقط، للفحص: جواب parcel-info وtracking الخام (المفتاح محذوف منه)
+   * لطرد واحد. للعميل الحقيقي وحده — الوهمي لا يحتاجه.
+   */
+  rawLookup?(trackingNumber: string): Promise<{ parcelInfo: RawCall; tracking: RawCall }>;
 }
+
+export type RawCall = { httpStatus: number | null; body: unknown; failure: string | null; ms: number };
 
 const API = "https://api.ozonexpress.ma";
 const PDF_BASE = "https://client.ozoneexpress.ma";
@@ -341,6 +348,20 @@ export function createHttpOzonClient(credentials: OzonCredentials, mode: "readon
     async saveDeliveryNote(ref) {
       if (mode !== "live") return readOnlyRefusal();
       return classifyAck(await post("save-delivery-note", { Ref: ref }));
+    },
+    async rawLookup(trackingNumber) {
+      // المفتاح لا يخرج أبداً: الجواب يُنقّى منه كنص قبل أن يُعاد.
+      const clean = (body: unknown) => (body === null ? null : (JSON.parse(redact(JSON.stringify(body))) as unknown));
+      const call = async (path: string, form: Record<string, string> | null, json?: unknown): Promise<RawCall> => {
+        const t0 = Date.now();
+        const r = await post(path, form, json);
+        return { httpStatus: r.status, body: clean(r.body), failure: r.failure ? redact(r.failure) : null, ms: Date.now() - t0 };
+      };
+      const [parcelInfo, tracking] = await Promise.all([
+        call("parcel-info", { "tracking-number": trackingNumber }),
+        call("tracking", null, { "tracking-number": [trackingNumber] }),
+      ]);
+      return { parcelInfo, tracking };
     },
   };
 }

@@ -2,7 +2,7 @@ import { sql } from "@/lib/db";
 import { toLocalMoroccanPhone } from "@/lib/phone";
 import { compareCities } from "@/lib/settlements/cityMatch";
 import type { CallResult, OzonClient, ParcelInfo } from "@/lib/ozon/client";
-import { canCreateParcels, MAX_PARCELS_PER_ORDER, OZON_PARCEL_DEFAULTS } from "@/lib/ozon/config";
+import { canCreateForOrder, canCreateParcels, MAX_PARCELS_PER_ORDER, OZON_PARCEL_DEFAULTS } from "@/lib/ozon/config";
 import { checkSplit, declaredValueCents, equalSplitCents, toCents } from "@/lib/ozon/codSplit";
 import { isFinalOzonStatus, mapOzonStatus, type OzonStatusCategory } from "@/lib/ozon/status";
 import { ourTrackingNumber } from "@/lib/ozon/trackingNumber";
@@ -359,6 +359,9 @@ export async function createOzonShipment(
       if (!order) throw new UserError("الطلبية غير موجودة.");
       const blockers = shippingBlockers(order);
       if (blockers.length > 0) throw new UserError(blockers.join(" "));
+      if (!canCreateForOrder(client.mode, order.orderNumber)) {
+        throw new UserError(`الإنشاء الحقيقي مقصور على طلبيات التجربة (OZON_LIVE_ORDERS)، و${order.orderNumber} ليست منها.`);
+      }
 
       const [city] = await trx<{ id: number; name: string; delivered_price: string }[]>`
         select id, name, delivered_price from public.ozon_cities where id = ${input.cityId} and active

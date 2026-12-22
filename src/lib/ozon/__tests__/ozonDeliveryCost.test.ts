@@ -249,3 +249,29 @@ describe("حفظ تعديل محتوى الطلب يحافظ على 0 وعلى �
     expect(await orderRow(free)).toMatchObject({ delivery_fee: "0.00", final_total: "3976.00" });
   });
 });
+
+describe("live: طلبيات التجربة فقط", () => {
+  test("طلبية غير مكتوبة في OZON_LIVE_ORDERS لا يُسجَّل لها شيء؛ المكتوبة تمرّ", async () => {
+    const live = { ...client, mode: "live" as const };
+    const orderId = await manualOrder(30, "حي التجربة", PHONE2);
+    const [{ n }] = await sql<{ n: string }[]>`select order_number as n from public.orders where id = ${orderId}`;
+    const addSpy = vi.spyOn(client, "addParcel");
+    const prev = process.env.OZON_LIVE_ORDERS;
+    try {
+      process.env.OZON_LIVE_ORDERS = "TF-2099-0001";
+      const refused = await ship.createOzonShipment({ orderId, cityId, parcelCount: 1, codMode: "equal", actor: ACTOR }, live);
+      expect(refused).toMatchObject({ ok: false });
+      if (!refused.ok) expect(refused.error).toContain("OZON_LIVE_ORDERS");
+      expect(await ship.getActiveShipment(orderId)).toBeNull();
+      expect(addSpy).not.toHaveBeenCalled();
+
+      process.env.OZON_LIVE_ORDERS = n;
+      const ok = await ship.createOzonShipment({ orderId, cityId, parcelCount: 1, codMode: "equal", actor: ACTOR }, live);
+      expect(ok).toMatchObject({ ok: true });
+    } finally {
+      if (prev === undefined) delete process.env.OZON_LIVE_ORDERS;
+      else process.env.OZON_LIVE_ORDERS = prev;
+      addSpy.mockRestore();
+    }
+  });
+});

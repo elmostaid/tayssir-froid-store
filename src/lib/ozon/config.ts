@@ -27,6 +27,24 @@ export function canCreateParcels(mode: OzonMode): boolean {
   return mode === "mock" || mode === "live";
 }
 
+/**
+ * تجربة الإنتاج الأولى: في live لا يُنشأ طرد حقيقي إلا لطلبية رقمها مكتوب
+ * صراحةً في OZON_LIVE_ORDERS (مثلاً «TF-2026-0612»). القائمة فارغة = لا إنشاء
+ * حقيقي إطلاقاً، حتى ولو كان الوضع live. الوهمي غير مقيَّد.
+ */
+export function livePilotOrders(env: NodeJS.ProcessEnv = process.env): string[] {
+  return (env.OZON_LIVE_ORDERS ?? "")
+    .split(/[,\s]+/)
+    .map((v) => v.trim().toUpperCase())
+    .filter((v) => /^TF-\d{4}-[A-Z0-9]{3,12}$/.test(v));
+}
+
+export function canCreateForOrder(mode: OzonMode, orderNumber: string, env: NodeJS.ProcessEnv = process.env): boolean {
+  if (mode === "mock") return true;
+  if (mode !== "live") return false;
+  return livePilotOrders(env).includes(orderNumber.trim().toUpperCase());
+}
+
 export type OzonCredentials = { customerId: string; apiKey: string };
 
 /** المفاتيح الحقيقية — تُقرأ فقط لـreadonly/live. */
