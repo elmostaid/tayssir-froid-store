@@ -139,12 +139,15 @@ export function OzonShipmentCard({
       <div className="flex flex-wrap gap-2">
         {shipment.deliveryNoteSaved && (
           <>
-            {/* الطباعة الرئيسية: التيكيت الرسمي 100×100 مم لطابعة التيكيتات. */}
+            {/* الرئيسي: ملف واحد للتحميل، صفحة 100×100 مم حقيقية لكل كرطونة (التيكيت الرسمي بهامش 2 مم). */}
             <FreshPdfLink
-              href={labelHref("10x10")}
+              href={labelHref("pdf100")}
               className="flex min-h-12 w-full items-center justify-center rounded-full bg-neutral-900 px-5 py-3 text-sm font-bold text-white"
             >
-              🖨 طباعة التيكيتات 100×100 (الرسمي)
+              ⬇️ تحميل التيكيتات PDF 100×100
+            </FreshPdfLink>
+            <FreshPdfLink href={labelHref("10x10")} className="min-h-10 rounded-full border border-neutral-300 px-4 py-2 text-xs font-semibold text-neutral-700">
+              الملف الرسمي الأصلي
             </FreshPdfLink>
             <FreshPdfLink href={labelHref("standard")} className="min-h-10 rounded-full border border-neutral-300 px-4 py-2 text-xs font-semibold text-neutral-700">
               بون التوصيل
@@ -190,8 +193,8 @@ export function OzonShipmentCard({
       )}
       {shipment.deliveryNoteSaved && (
         <p className="text-[11px] text-neutral-500">
-          التيكيت الرسمي لـOzonExpress بمقاس 100×100 مم: اطبعه بالمقاس الحقيقي (100%، بلا «ملاءمة للصفحة»). إعادة الطباعة تفتح نفس
-          البون والتيكيتات — لا تُنشئ طروداً ولا بوناً جديداً.
+          «تحميل التيكيتات PDF 100×100»: ملف واحد باسم الطلبية، صفحة 100×100 مم لكل كرطونة (التيكيت الرسمي نفسه بهامش 2 مم)، يُفتح
+          مباشرة في تطبيق الطابعة بالمقاس الحقيقي (100%). يمكن تحميله في أي وقت — لا يُنشئ طروداً ولا بوناً جديداً ولا يغيّر الشحنة.
         </p>
       )}
 

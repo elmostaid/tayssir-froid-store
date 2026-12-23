@@ -174,12 +174,14 @@ describe("بطاقة الإرسالية", () => {
   test("بعد الإنشاء: الطلبية لم تُعتبر مُرسلة، والطباعة متاحة بلا إنشاء جديد", () => {
     render(<OzonShipmentCard shipment={shipment([1, 2, 3, 4, 5].map((k) => parcel(k)))} orderStatus="preparing" owner canCreate deliverySummary="5 لم تُستلم بعد" />);
     expect(document.body.textContent).toContain("الطلبية لم تُعتبر مُرسلة بعد");
-    const primary = screen.getByRole("link", { name: /طباعة التيكيتات 100×100 \(الرسمي\)/ });
-    expect(primary.getAttribute("href")).toBe("/admin/orders/1/ozon-labels?format=10x10");
-    // الرسمي 100×100 هو الأول والأبرز؛ A4 احتياط فقط.
+    const primary = screen.getByRole("link", { name: /تحميل التيكيتات PDF 100×100/ });
+    expect(primary.getAttribute("href")).toBe("/admin/orders/1/ozon-labels?format=pdf100");
+    // ملف 100×100 المصحّح هو الأول والأبرز؛ الرسمي الأصلي يبقى متاحاً؛ A4 احتياط فقط.
     expect(screen.getAllByRole("link")[0]).toBe(primary);
+    expect(screen.getByRole("link", { name: "الملف الرسمي الأصلي" }).getAttribute("href")).toBe("/admin/orders/1/ozon-labels?format=10x10");
     expect(screen.getByRole("link", { name: "تيكيتات A4 (احتياط)" })).toBeTruthy();
     expect(document.body.textContent).toContain("بالمقاس الحقيقي (100%");
+    expect(document.body.textContent).toContain("صفحة 100×100 مم لكل كرطونة");
     expect(screen.getByRole("link", { name: "بون التوصيل" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "متابعة" })).toBeNull();
     expect(document.querySelectorAll("[data-parcel-state]")).toHaveLength(5);
