@@ -27,6 +27,16 @@ describe("طلبيات التجربة (OZON_LIVE_ORDERS)", () => {
     expect(canCreateForOrder("mock", "TF-2026-0613", E({}))).toBe(true);
   });
 
+  test("«*»: أي طلبية مؤهَّلة في live (بضغطة المالك)، ولا شيء في readonly", () => {
+    const all = E({ OZON_LIVE_ORDERS: "*" });
+    expect(livePilotOrders(all)).toEqual(["*"]);
+    expect(canCreateForOrder("live", "TF-2026-0700", all)).toBe(true);
+    expect(canCreateForOrder("live", "TF-2026-0694", E({ OZON_LIVE_ORDERS: "TF-2026-0694, *" }))).toBe(true);
+    expect(canCreateForOrder("readonly", "TF-2026-0700", all)).toBe(false);
+    expect(canCreateForOrder("off", "TF-2026-0700", all)).toBe(false);
+    expect(livePilotOrders(E({ OZON_LIVE_ORDERS: "**, all" }))).toEqual([]);
+  });
+
   test("live خارج الإنتاج يبقى قراءة فقط", () => {
     expect(ozonMode(E({ OZON_MODE: "live", VERCEL_ENV: "preview" }))).toBe("readonly");
     expect(ozonMode(E({ OZON_MODE: "readonly", VERCEL_ENV: "preview" }))).toBe("readonly");

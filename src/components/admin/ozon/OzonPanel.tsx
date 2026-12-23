@@ -112,6 +112,7 @@ async function panelBody(
       suggestedIds={suggestedIds}
       rememberedId={rememberedId}
       mockMode={mode === "mock"}
+      liveMode={mode === "live"}
     />
   );
 }

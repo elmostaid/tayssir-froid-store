@@ -119,6 +119,36 @@ const shipment = (parcels: Shipment["parcels"], saved = true): Shipment => ({
   parcels,
 });
 
+describe("live: خطوة تأكيد قبل أي إنشاء حقيقي", () => {
+  test("الضغطة الأولى تعرض الملخّص فقط؛ «تأكيد الإنشاء» هو الزر الوحيد الذي يرسل", () => {
+    form({ rememberedId: 40, liveMode: true, totalCents: 75_500, defaultParcels: 1 });
+    expect(document.querySelector('button[type="submit"]')).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /إنشاء طرد عند OzonExpress/ }));
+    const box = document.querySelector("[data-live-confirm]")!;
+    expect(box.textContent).toContain("سيُنشأ طرد حقيقي واحد");
+    expect(box.textContent).toContain("Oujda");
+    expect(box.textContent).toContain(formatMad(755));
+    expect(box.textContent).toContain("Commentaire: فارغ");
+    const submit = document.querySelector('button[type="submit"]') as HTMLButtonElement;
+    expect(submit.textContent).toBe("تأكيد الإنشاء");
+    fireEvent.click(screen.getByRole("button", { name: "رجوع" }));
+    expect(document.querySelector("[data-live-confirm]")).toBeNull();
+    expect(document.querySelector('button[type="submit"]')).toBeNull();
+  });
+
+  test("أي تغيير بعد الضغطة الأولى يُلغي التأكيد (عدد الكرطونات، الملاحظة)", () => {
+    form({ rememberedId: 40, liveMode: true });
+    fireEvent.click(screen.getByRole("button", { name: /إنشاء 5 طرود/ }));
+    expect(document.querySelector("[data-live-confirm]")).toBeTruthy();
+    fireEvent.change(document.querySelector("[data-parcel-note]")!, { target: { value: "المرجو تسليمها مجتمعة" } });
+    expect(document.querySelector("[data-live-confirm]")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /إنشاء 5 طرود/ }));
+    expect(document.querySelector("[data-live-confirm]")!.textContent).toContain("«المرجو تسليمها مجتمعة»");
+    fireEvent.change(screen.getAllByRole("spinbutton")[0], { target: { value: "4" } });
+    expect(document.querySelector("[data-live-confirm]")).toBeNull();
+  });
+});
+
 describe("ملاحظة Commentaire", () => {
   test("خانة اختيارية فارغة افتراضياً؛ أطول من 200 حرف تمنع الإنشاء", () => {
     form({ rememberedId: 40 });

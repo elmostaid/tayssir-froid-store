@@ -9,6 +9,11 @@ export type OzonCityOption = { id: number; name: string; deliveredPriceCents: nu
 /** نفس حدّ الخادم (PARCEL_NOTE_MAX). */
 const NOTE_MAX = 200;
 
+const toCentsSafe = (v: string) => {
+  const n = Number(String(v).replace(",", "."));
+  return Number.isFinite(n) ? Math.round(n * 100) : 0;
+};
+
 const initial: OzonActionState = { error: null, message: null, at: null };
 
 function fold(text: string): string {
@@ -29,6 +34,7 @@ export function OzonCreateForm({
   suggestedIds,
   rememberedId,
   mockMode,
+  liveMode = false,
 }: {
   orderId: number;
   orderCity: string;
@@ -40,6 +46,8 @@ export function OzonCreateForm({
   suggestedIds: number[];
   rememberedId: number | null;
   mockMode: boolean;
+  /** إنشاء حقيقي: خطوة تأكيد قبل الإرسال (لا ضغطة واحدة تُنشئ طرداً حقيقياً). */
+  liveMode?: boolean;
 }) {
   const [state, formAction, pending] = useActionState(createOzonShipmentAction, initial);
   const [cityId, setCityId] = useState<number | null>(rememberedId);
@@ -75,6 +83,11 @@ export function OzonCreateForm({
   };
 
   const canSubmit = Boolean(city) && split.ok && noteLength <= NOTE_MAX && !pending;
+  // التأكيد يخصّ هذه القيم بالضبط: أي تغيير بعده يُلغيه ويطلب تأكيداً جديداً.
+  const confirmKey = JSON.stringify([cityId, count, manual, amounts.slice(0, count), note.trim()]);
+  const [confirmedKey, setConfirmedKey] = useState<string | null>(null);
+  const confirming = liveMode && confirmedKey === confirmKey;
+  const amountsShown = manual ? amounts.slice(0, count).map((a) => toCentsSafe(a)) : equal;
 
   return (
     <form action={formAction} className="flex flex-col gap-3">
@@ -242,13 +255,58 @@ export function OzonCreateForm({
 
       {state.error && <p role="alert" className="rounded-lg border border-red-300 bg-red-50 p-2 text-sm font-semibold text-red-700">{state.error}</p>}
 
-      <button
-        type="submit"
-        disabled={!canSubmit}
-        className="min-h-11 rounded-full bg-brand-orange px-5 text-sm font-semibold text-white disabled:bg-neutral-300"
-      >
-        {pending ? "جارٍ الإنشاء… لا تغلق الصفحة" : `إنشاء ${count === 1 ? "طرد" : `${count} طرود`} عند OzonExpress`}
-      </button>
+      {liveMode && !confirming && (
+        <button
+          type="button"
+          disabled={!canSubmit}
+          onClick={() => setConfirmedKey(confirmKey)}
+          className="min-h-11 rounded-full bg-brand-orange px-5 text-sm font-semibold text-white disabled:bg-neutral-300"
+        >
+          {`إنشاء ${count === 1 ? "طرد" : `${count} طرود`} عند OzonExpress`}
+        </button>
+      )}
+      {confirming && city && (
+        <div role="alertdialog" aria-label="تأكيد الإنشاء الحقيقي" className="flex flex-col gap-2 rounded-xl border-2 border-brand-orange bg-orange-50 p-3 text-sm" data-live-confirm>
+          <p className="font-bold text-neutral-900">تأكيد: سيُنشأ {count === 1 ? "طرد حقيقي واحد" : `${count} طرود حقيقية`} عند OzonExpress</p>
+          <ul className="list-inside list-disc text-xs text-neutral-800">
+            <li>
+              المدينة: <bdi className="font-semibold">{city.name}</bdi>
+            </li>
+            <li>
+              التحصيل: <span className="font-semibold">{formatDh(totalCents)}</span>
+              {count > 1 && <> ({amountsShown.map((c) => formatDh(c)).join(" + ")})</>}
+            </li>
+            <li>Commentaire: {note.trim() ? <span className="font-semibold">«{note.replace(/\s+/g, " ").trim()}»</span> : "فارغ"}</li>
+          </ul>
+          <p className="text-[11px] text-neutral-600">الطرد لا يُعدَّل ولا يُحذف عبر الربط بعد إنشائه.</p>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="submit"
+              disabled={!canSubmit}
+              className="min-h-11 rounded-full bg-brand-orange px-5 text-sm font-bold text-white disabled:bg-neutral-300"
+            >
+              {pending ? "جارٍ الإنشاء… لا تغلق الصفحة" : "تأكيد الإنشاء"}
+            </button>
+            <button
+              type="button"
+              disabled={pending}
+              onClick={() => setConfirmedKey(null)}
+              className="min-h-11 rounded-full border border-neutral-300 bg-white px-5 text-sm font-semibold text-neutral-700"
+            >
+              رجوع
+            </button>
+          </div>
+        </div>
+      )}
+      {!liveMode && (
+        <button
+          type="submit"
+          disabled={!canSubmit}
+          className="min-h-11 rounded-full bg-brand-orange px-5 text-sm font-semibold text-white disabled:bg-neutral-300"
+        >
+          {pending ? "جارٍ الإنشاء… لا تغلق الصفحة" : `إنشاء ${count === 1 ? "طرد" : `${count} طرود`} عند OzonExpress`}
+        </button>
+      )}
       <p className="text-[11px] text-neutral-500">
         الطلبية تبقى بحالتها الحالية: لا تُعتبر «مُرسلة» حتى يستلمها الموزّع.
         {mockMode && " · وضع تجريبي: OzonExpress وهمي، لا طرد حقيقي."}

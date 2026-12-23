@@ -268,6 +268,11 @@ describe("live: طلبيات التجربة فقط", () => {
       process.env.OZON_LIVE_ORDERS = n;
       const ok = await ship.createOzonShipment({ orderId, cityId, parcelCount: 1, codMode: "equal", actor: ACTOR }, live);
       expect(ok).toMatchObject({ ok: true });
+
+      // «*»: أي طلبية مؤهَّلة أخرى، دون تعديل القائمة.
+      process.env.OZON_LIVE_ORDERS = "*";
+      const other = await manualOrder(30, "حي الكل", PHONE2);
+      expect(await ship.createOzonShipment({ orderId: other, cityId, parcelCount: 1, codMode: "equal", actor: ACTOR }, live)).toMatchObject({ ok: true });
     } finally {
       if (prev === undefined) delete process.env.OZON_LIVE_ORDERS;
       else process.env.OZON_LIVE_ORDERS = prev;

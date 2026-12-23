@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { getAdminUser, isOwnerAdmin } from "@/lib/auth/requireAdmin";
-import { canCreateParcels, livePilotOrders, ozonCredentials, ozonMode } from "@/lib/ozon/config";
+import { ALL_ELIGIBLE_ORDERS, canCreateParcels, livePilotOrders, ozonCredentials, ozonMode } from "@/lib/ozon/config";
 import { OzonInspectForm } from "@/components/admin/ozon/OzonInspectForm";
 
 export const dynamic = "force-dynamic";
@@ -51,7 +51,9 @@ export default async function OzonToolPage() {
               ? "وهمي فقط"
               : pilot.length === 0
                 ? "معطّل — لا طلبية تجربة في OZON_LIVE_ORDERS"
-                : `طلبيات التجربة فقط: ${pilot.join("، ")}`}
+                : pilot.includes(ALL_ELIGIBLE_ORDERS)
+                  ? "كل طلبية مؤكَّدة تختارها — بضغطتك على زر الإنشاء في صفحتها، مع خطوة تأكيد"
+                  : `طلبيات التجربة فقط: ${pilot.join("، ")}`}
         </dd>
       </dl>
 
