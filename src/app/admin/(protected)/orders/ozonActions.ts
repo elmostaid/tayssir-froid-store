@@ -51,7 +51,8 @@ export async function createOzonShipmentAction(_prev: OzonActionState, formData:
   if (!Number.isInteger(cityId) || cityId <= 0) return fail("اختر مدينة OzonExpress.");
   const amountsCents = codMode === "manual" ? formData.getAll("amount").map((v) => toCents(String(v).trim())) : undefined;
   try {
-    const r = await createOzonShipment({ orderId, cityId, parcelCount, codMode, amountsCents, actor: auth.admin.email }, auth.client);
+    const note = String(formData.get("note") ?? "");
+    const r = await createOzonShipment({ orderId, cityId, parcelCount, codMode, amountsCents, note, actor: auth.admin.email }, auth.client);
     return r.ok ? done(orderId, r.summary.message) : fail(r.error);
   } catch (error) {
     console.error("createOzonShipmentAction", error);

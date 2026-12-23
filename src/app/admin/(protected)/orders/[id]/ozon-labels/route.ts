@@ -53,7 +53,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     .map(
       (p) => `<div class="t"><p class="w">تجريبي — ليس تيكيت OzonExpress حقيقي</p>
       <p class="c">${esc(p.trackingNumber)}</p><p>${esc(s.receiver)} · ${esc(s.phone)}</p><p>${esc(shipment.cityName)} — ${esc(s.address)}</p>
-      <p>كرطونة ${p.seq}/${shipment.parcelCount} · تحصيل <b>${esc(formatDh(p.codCents))}</b></p><p class="r">${esc(s.order_number)} · بون ${esc(shipment.deliveryNoteRef!)}</p></div>`,
+      <p>كرطونة ${p.seq}/${shipment.parcelCount} · تحصيل <b>${esc(formatDh(p.codCents))}</b></p>${shipment.parcelNote ? `<p>Commentaire: ${esc(shipment.parcelNote)}</p>` : ""}<p class="r">${esc(s.order_number)} · بون ${esc(shipment.deliveryNoteRef!)}</p></div>`,
     )
     .join("");
   const html = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">

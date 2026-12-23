@@ -111,11 +111,33 @@ const shipment = (parcels: Shipment["parcels"], saved = true): Shipment => ({
   codMode: "equal",
   parcelCount: parcels.length,
   estimatedFeeCents: 17_500,
+  parcelNote: null,
   deliveryNoteRef: saved ? "BL1" : null,
   deliveryNoteSaved: saved,
   createdBy: "o",
   createdAt: "2026-12-21T00:00:00Z",
   parcels,
+});
+
+describe("ملاحظة Commentaire", () => {
+  test("خانة اختيارية فارغة افتراضياً؛ أطول من 200 حرف تمنع الإنشاء", () => {
+    form({ rememberedId: 40 });
+    const box = document.querySelector("[data-parcel-note]") as HTMLTextAreaElement;
+    expect(box.value).toBe("");
+    expect(box.name).toBe("note");
+    expect((screen.getByRole("button", { name: /إنشاء 5 طرود/ }) as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.change(box, { target: { value: "م".repeat(201) } });
+    expect((screen.getByRole("button", { name: /إنشاء 5 طرود/ }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(box, { target: { value: "هذه الطلبية فيها 4 كرطونات، المرجو تسليمها مجتمعة" } });
+    expect((screen.getByRole("button", { name: /إنشاء 5 طرود/ }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  test("البطاقة تعرض Commentaire كما أُرسل، أو «فارغ»", () => {
+    const { rerender } = render(<OzonShipmentCard shipment={shipment([parcel(1)])} orderStatus="preparing" owner canCreate deliverySummary="" />);
+    expect(document.querySelector("[data-parcel-note-shown]")!.textContent).toContain("فارغ");
+    rerender(<OzonShipmentCard shipment={{ ...shipment([parcel(1)]), parcelNote: "المرجو تسليمها مجتمعة" }} orderStatus="preparing" owner canCreate deliverySummary="" />);
+    expect(document.querySelector("[data-parcel-note-shown]")!.textContent).toContain("«المرجو تسليمها مجتمعة»");
+  });
 });
 
 describe("بطاقة الإرسالية", () => {

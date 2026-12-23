@@ -34,9 +34,15 @@ function markers(address: string) {
 }
 
 /** «Commande TF-… · Carton 2/5» ← (2، 5). */
-function seqOf(note: string): { seq: number; total: number } {
-  const m = /(\d+)\s*\/\s*(\d+)/.exec(note);
-  return m ? { seq: Number(m[1]), total: Number(m[2]) } : { seq: 1, total: 1 };
+/**
+ * رقم الكرطونة وعددها للسيناريوهات الوهمية (LOST@k، REJECT@k، PARTIAL): من سجلّنا
+ * برقم التتبع، لا من Commentaire (الذي صار ملاحظة المالك وحدها، وقد يكون فارغاً).
+ */
+async function seqOf(trackingNumber: string): Promise<{ seq: number; total: number }> {
+  const [r] = await sql<{ seq: number; total: number }[]>`
+    select p.seq, s.parcel_count as total from public.ozon_parcels p
+    join public.ozon_shipments s on s.id = p.shipment_id where p.tracking_number = ${trackingNumber}`;
+  return r ? { seq: r.seq, total: r.total } : { seq: 1, total: 1 };
 }
 
 function infoFrom(p: MockPayload, city: OzonCityRow | undefined): ParcelInfo {
@@ -73,7 +79,7 @@ export function createMockOzonClient(): OzonClient {
 
     async addParcel(input): Promise<CallResult<ParcelInfo>> {
       const m = markers(input.address);
-      const { seq, total } = seqOf(input.note);
+      const { seq, total } = await seqOf(input.trackingNumber);
       const [existing] = await sql<{ status_step: number }[]>`
         select status_step from public.ozon_mock_parcels where tracking_number = ${input.trackingNumber}
       `;

@@ -61,6 +61,8 @@ export type Shipment = {
   codMode: "equal" | "manual";
   parcelCount: number;
   estimatedFeeCents: number | null;
+  /** Commentaire على كل تيكيت (نفس النص لكل الكرطونات). null = فارغ. */
+  parcelNote: string | null;
   deliveryNoteRef: string | null;
   deliveryNoteSaved: boolean;
   createdBy: string | null;
@@ -200,6 +202,7 @@ type ShipmentRow = {
   cod_mode: "equal" | "manual";
   parcel_count: number;
   estimated_fee: string | null;
+  parcel_note?: string | null;
   delivery_note_ref: string | null;
   dn_parcels_added_at: Date | null;
   dn_saved_at: Date | null;
@@ -235,6 +238,7 @@ async function withParcels(s: ShipmentRow, db: Db): Promise<Shipment> {
     codMode: s.cod_mode,
     parcelCount: s.parcel_count,
     estimatedFeeCents: s.estimated_fee === null ? null : toCents(s.estimated_fee),
+    parcelNote: s.parcel_note ?? null,
     deliveryNoteRef: s.delivery_note_ref,
     deliveryNoteSaved: s.dn_saved_at !== null,
     createdBy: s.created_by,
@@ -334,8 +338,18 @@ export type CreateShipmentInput = {
   codMode: "equal" | "manual";
   /** للـmanual فقط: مبلغ كل كرطونة بالسنتيم، بالترتيب. */
   amountsCents?: number[];
+  /** ملاحظة اختيارية تُرسل كما هي في Commentaire لكل الكرطونات. فارغة = بلا ملاحظة. */
+  note?: string | null;
   actor: string;
 };
+
+export const PARCEL_NOTE_MAX = 200;
+
+/** الملاحظة كما ستُرسل: مسافات وأسطر موحَّدة، فارغة ← null. */
+export function normalizeParcelNote(raw: string | null | undefined): string | null {
+  const v = (raw ?? "").replace(/\s+/g, " ").trim();
+  return v === "" ? null : v;
+}
 
 export type ShipmentActionResult =
   | { ok: true; shipmentId: number; summary: RunSummary }
@@ -348,6 +362,10 @@ export async function createOzonShipment(
 ): Promise<ShipmentActionResult> {
   if (!canCreateParcels(client.mode)) return { ok: false, error: "إنشاء الطرود معطّل في هذا الوضع (OZON_MODE)." };
   const n = input.parcelCount;
+  const note = normalizeParcelNote(input.note);
+  if (note !== null && [...note].length > PARCEL_NOTE_MAX) {
+    return { ok: false, error: `الملاحظة أطول من ${PARCEL_NOTE_MAX} حرف — اختصرها.` };
+  }
   if (!Number.isInteger(n) || n < 1 || n > MAX_PARCELS_PER_ORDER) {
     return { ok: false, error: `عدد الكرطونات بين 1 و${MAX_PARCELS_PER_ORDER}.` };
   }
@@ -384,9 +402,9 @@ export async function createOzonShipment(
 
       const [s] = await trx<{ id: number }[]>`
         insert into public.ozon_shipments (order_id, generation, ozon_city_id, city_name, receiver, phone, address,
-          cod_total, cod_mode, parcel_count, estimated_fee, created_by)
+          cod_total, cod_mode, parcel_count, estimated_fee, parcel_note, created_by)
         values (${order.id}, ${next}, ${city.id}, ${city.name}, ${order.customerName.trim().slice(0, 200)}, ${phone},
-          ${order.customerAddress!.trim().slice(0, 500)}, ${total / 100}, ${input.codMode}, ${n}, ${estimated / 100}, ${input.actor})
+          ${order.customerAddress!.trim().slice(0, 500)}, ${total / 100}, ${input.codMode}, ${n}, ${estimated / 100}, ${note}, ${input.actor})
         returning id
       `;
       const goodsShare = Math.ceil(order.itemsSubtotalCents / n);
@@ -475,7 +493,9 @@ export async function runShipment(
       phone: rcv.phone,
       cityId: shipment.cityId,
       address: rcv.address,
-      note: `Commande ${rcv.orderNumber} · Carton ${p.seq}/${shipment.parcelCount}`,
+      // Commentaire = ملاحظة المالك كما هي (أو فارغ). لا رقم طلبية ولا رقم كرطونة تلقائياً:
+      // الربط الداخلي محفوظ في ozon_shipments.order_id وفي رقم التتبع.
+      note: shipment.parcelNote ?? "",
       price: p.codCents / 100,
       declaredValue: p.declaredValueCents === null ? null : p.declaredValueCents / 100,
       ...OZON_PARCEL_DEFAULTS,

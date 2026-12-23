@@ -64,6 +64,11 @@ export function OzonShipmentCard({
         {shipment.codMode === "manual" && <span className="text-neutral-500"> (توزيع يدوي)</span>}
       </p>
 
+      <p className="text-xs text-neutral-600" data-parcel-note-shown>
+        Commentaire على التيكيت:{" "}
+        {shipment.parcelNote ? <span className="font-semibold text-neutral-800">«{shipment.parcelNote}»</span> : <span className="text-neutral-500">فارغ</span>}
+      </p>
+
       {orderGone && (
         <p role="alert" className="rounded-lg border-2 border-red-400 bg-red-50 p-2 text-sm font-semibold text-red-700">
           الطلبية {orderStatus === "cancelled" ? "ملغاة" : "راجعة"} ولها طرود مسجّلة عند OzonExpress: احذفها من لوحة OzonExpress، ثم «إلغاء الربط» هنا.

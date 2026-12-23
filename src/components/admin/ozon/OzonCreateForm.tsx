@@ -6,6 +6,9 @@ import { checkSplit, equalSplitCents, formatDh } from "@/lib/ozon/codSplit";
 
 export type OzonCityOption = { id: number; name: string; deliveredPriceCents: number };
 
+/** نفس حدّ الخادم (PARCEL_NOTE_MAX). */
+const NOTE_MAX = 200;
+
 const initial: OzonActionState = { error: null, message: null, at: null };
 
 function fold(text: string): string {
@@ -44,6 +47,9 @@ export function OzonCreateForm({
   const [count, setCount] = useState(Math.min(Math.max(defaultParcels, 1), 20));
   const [manual, setManual] = useState(false);
   const [amounts, setAmounts] = useState<string[]>([]);
+  // فارغة افتراضياً: لا شيء يُكتب في Commentaire إلا ما يكتبه المالك.
+  const [note, setNote] = useState("");
+  const noteLength = [...note.replace(/\s+/g, " ").trim()].length;
 
   const byId = useMemo(() => new Map(cities.map((c) => [c.id, c])), [cities]);
   const city = cityId ? byId.get(cityId) ?? null : null;
@@ -68,7 +74,7 @@ export function OzonCreateForm({
     setManual(true);
   };
 
-  const canSubmit = Boolean(city) && split.ok && !pending;
+  const canSubmit = Boolean(city) && split.ok && noteLength <= NOTE_MAX && !pending;
 
   return (
     <form action={formAction} className="flex flex-col gap-3">
@@ -201,6 +207,25 @@ export function OzonCreateForm({
           )}
         </div>
       </div>
+
+      <label className="flex flex-col gap-1 text-sm">
+        <span className="font-semibold text-neutral-700">
+          ملاحظة للموزّع <span className="font-normal text-neutral-500">(اختيارية)</span>
+        </span>
+        <textarea
+          name="note"
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+          rows={2}
+          maxLength={NOTE_MAX + 20}
+          placeholder="مثال: هذه الطلبية فيها 4 كرطونات، المرجو تسليمها مجتمعة"
+          className="rounded-lg border border-neutral-300 px-3 py-2 text-sm"
+          data-parcel-note
+        />
+        <span className={`text-[11px] ${noteLength > NOTE_MAX ? "font-semibold text-red-700" : "text-neutral-500"}`}>
+          تظهر بنفس النص في خانة Commentaire على تيكيت كل كرطونة. فارغة = لا شيء في Commentaire. {noteLength}/{NOTE_MAX}
+        </span>
+      </label>
 
       {deliveryFeeCents === 0 && (
         <p className="text-[11px] text-neutral-600" data-free-delivery>
