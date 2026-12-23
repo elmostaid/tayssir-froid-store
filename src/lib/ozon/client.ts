@@ -228,6 +228,54 @@ function epochToIso(v: unknown): string | null {
   return new Date(n * 1000).toISOString();
 }
 
+const REF_KEY_RE = /^(ref|dn[-_ ]?ref|delivery[-_ ]?note[-_ ]?ref|bl[-_ ]?ref|reference|ref[-_ ]?bl)$/i;
+const REF_VALUE_RE = /^[A-Za-z0-9][A-Za-z0-9_.\/-]{1,79}$/;
+
+/**
+ * مرجع البون من جواب add-delivery-note. الوثائق تقول {"ref": …}، والأجوبة الحقيقية
+ * مغلَّفة عادةً ({"CHECK_API": …, "ADD-DELIVERY-NOTE": {"RESULT": "SUCCESS", "REF": …}}).
+ * نبحث عن مفتاح مرجع بأي عمق محدود؛ وإن كان الجواب نصاً مجرداً، نقبله فقط إن كان رمزاً واحداً.
+ */
+export function parseDeliveryNoteRef(body: unknown, text = ""): string | null {
+  const walk = (node: unknown, depth: number): string | null => {
+    if (!node || typeof node !== "object" || depth > 4) return null;
+    if (Array.isArray(node)) {
+      for (const v of node) {
+        const hit = walk(v, depth + 1);
+        if (hit) return hit;
+      }
+      return null;
+    }
+    const obj = node as Record<string, unknown>;
+    for (const [k, v] of Object.entries(obj)) {
+      if (REF_KEY_RE.test(k)) {
+        const val = str(v);
+        if (val && REF_VALUE_RE.test(val)) return val;
+      }
+    }
+    for (const v of Object.values(obj)) {
+      const hit = walk(v, depth + 1);
+      if (hit) return hit;
+    }
+    return null;
+  };
+  if (body !== null && body !== undefined) {
+    if (typeof body === "string" || typeof body === "number") {
+      const val = String(body).trim();
+      return REF_VALUE_RE.test(val) ? val : null;
+    }
+    return walk(body, 0);
+  }
+  const t = text.trim().replace(/^"|"$/g, "");
+  return t && REF_VALUE_RE.test(t) ? t : null;
+}
+
+/** شكل مختصر للجواب للسجل (أجوبة البون فقط: لا بيانات زبون فيها). */
+export function responseShape(body: unknown, text = ""): string {
+  const raw = body !== null && body !== undefined ? JSON.stringify(body) : text.trim() ? `نص: ${text.trim()}` : "فارغ";
+  return raw.replace(/\s+/g, " ").slice(0, 240);
+}
+
 export function parseCities(body: unknown): OzonCityRow[] | null {
   const root = body && typeof body === "object" ? (pick(body as Record<string, unknown>, "CITIES", "cities") ?? body) : null;
   if (!root || typeof root !== "object") return null;
@@ -276,7 +324,7 @@ export function createHttpOzonClient(credentials: OzonCredentials, mode: "readon
       response = await fetch(`${base}/${path}`, init);
     } catch (error) {
       const name = error instanceof Error ? error.name : "Error";
-      return { status: null as number | null, body: null as unknown, failure: name === "TimeoutError" ? "انتهت المهلة دون جواب" : "تعذّر الاتصال" };
+      return { status: null as number | null, body: null as unknown, text: "", failure: name === "TimeoutError" ? "انتهت المهلة دون جواب" : "تعذّر الاتصال" };
     }
     const text = await response.text().catch(() => "");
     let body: unknown = null;
@@ -285,7 +333,7 @@ export function createHttpOzonClient(credentials: OzonCredentials, mode: "readon
     } catch {
       body = null;
     }
-    return { status: response.status, body, failure: body === null ? redact(`جواب غير مفهوم (HTTP ${response.status})`) : null };
+    return { status: response.status, body, text: redact(text), failure: body === null ? redact(`جواب غير مفهوم (HTTP ${response.status})`) : null };
   }
 
   function classify<T>(r: Awaited<ReturnType<typeof post>>, parse: (b: unknown) => T | null): CallResult<T> {
@@ -302,6 +350,10 @@ export function createHttpOzonClient(credentials: OzonCredentials, mode: "readon
   }
 
   /** عمليات بلا جواب موثَّق: 2xx بلا خطأ معلن = تمّت. */
+  /** شكل الجواب للسجل حين لا يُفهم (أجوبة البون لا تحمل بيانات زبون). */
+  const withShape = <T,>(res: CallResult<T>, r: Awaited<ReturnType<typeof post>>): CallResult<T> =>
+    res.kind === "ok" ? res : { ...res, message: redact(`${res.message} · الجواب: ${responseShape(r.body, r.text)}`).slice(0, 480) };
+
   function classifyAck(r: Awaited<ReturnType<typeof post>>): CallResult<null> {
     const declared = r.body !== null ? declaredError(r.body) : null;
     if (r.status !== null && r.status >= 400 && r.status < 500) {
@@ -368,18 +420,22 @@ export function createHttpOzonClient(credentials: OzonCredentials, mode: "readon
     },
     async addDeliveryNote() {
       if (mode !== "live") return readOnlyRefusal();
-      return classify(await post("add-delivery-note", null), (b) => {
-        const ref = b && typeof b === "object" ? str(pick(b as Record<string, unknown>, "ref", "REF", "Ref")) : null;
-        return ref ? { ref } : null;
-      });
+      const r = await post("add-delivery-note", null);
+      // المرجع قد يكون مغلَّفاً بعدة مستويات (كأجوبة parcel-info/tracking الحقيقية) أو نصاً.
+      const ref = r.status !== null && r.status >= 200 && r.status < 300 ? parseDeliveryNoteRef(r.body, r.text) : null;
+      const declared = r.body !== null ? declaredError(r.body) : null;
+      if (ref && !declared) return { kind: "ok", value: { ref }, httpStatus: r.status };
+      return withShape(classify<{ ref: string }>(r, () => null), r);
     },
     async addParcelsToDeliveryNote(ref, codes) {
       if (mode !== "live") return readOnlyRefusal();
-      return classifyAck(await post("add-parcel-to-delivery-note", { Ref: ref, Codes: codes }));
+      const r = await post("add-parcel-to-delivery-note", { Ref: ref, Codes: codes });
+      return withShape(classifyAck(r), r);
     },
     async saveDeliveryNote(ref) {
       if (mode !== "live") return readOnlyRefusal();
-      return classifyAck(await post("save-delivery-note", { Ref: ref }));
+      const r = await post("save-delivery-note", { Ref: ref });
+      return withShape(classifyAck(r), r);
     },
     async rawLookup(trackingNumber) {
       // المفتاح لا يخرج أبداً: الجواب يُنقّى منه كنص قبل أن يُعاد.

@@ -177,3 +177,41 @@ describe("add-parcel (live فقط): خطأ معلن ≠ نجاح", () => {
     expect(await client.addParcel(input)).toMatchObject({ kind: "rejected", message: "Ville invalide" });
   });
 });
+
+describe("بون التوصيل: مرجع add-delivery-note مهما كان شكل الجواب", () => {
+  test("parseDeliveryNoteRef: مباشر، مغلَّف، أعمق، نصاً — ولا يلتقط رسائل CHECK_API", async () => {
+    const { parseDeliveryNoteRef } = await import("@/lib/ozon/client");
+    expect(parseDeliveryNoteRef({ ref: "BL123" })).toBe("BL123");
+    expect(parseDeliveryNoteRef({ CHECK_API: { RESULT: "SUCCESS", MESSAGE: "Valide API Key" }, "ADD-DELIVERY-NOTE": { RESULT: "SUCCESS", MESSAGE: "Delivery Note Created", REF: "DN-2846416-1" } })).toBe("DN-2846416-1");
+    expect(parseDeliveryNoteRef({ CHECK_API: { RESULT: "SUCCESS" }, "ADD-DELIVERY-NOTE": { RESULT: "SUCCESS", "NEW-DELIVERY-NOTE": { Ref: "BL-9" } } })).toBe("BL-9");
+    expect(parseDeliveryNoteRef({ "DN-REF": 4512 })).toBe("4512");
+    expect(parseDeliveryNoteRef(null, "BL-77")).toBe("BL-77");
+    expect(parseDeliveryNoteRef(null, '"BL-78"')).toBe("BL-78");
+    expect(parseDeliveryNoteRef(null, "<html>error</html>")).toBeNull();
+    expect(parseDeliveryNoteRef({ CHECK_API: { RESULT: "SUCCESS", MESSAGE: "Valide API Key" }, RESULT: "SUCCESS" })).toBeNull();
+  });
+
+  test("العميل الحقيقي: مرجع مغلَّف ← ok؛ جواب غير مفهوم ← unknown مع شكل الجواب، بلا المفتاح", async () => {
+    let next: unknown = { CHECK_API: { RESULT: "SUCCESS" }, "ADD-DELIVERY-NOTE": { RESULT: "SUCCESS", REF: "DN-1" } };
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(typeof next === "string" ? next : JSON.stringify(next), { status: 200 })));
+    const client = createHttpOzonClient({ customerId: "12345", apiKey: KEY }, "live");
+    expect(await client.addDeliveryNote()).toEqual({ kind: "ok", value: { ref: "DN-1" }, httpStatus: 200 });
+    next = { CHECK_API: { RESULT: "SUCCESS" }, "ADD-DELIVERY-NOTE": { RESULT: "SUCCESS", ECHO: `x ${KEY}` } };
+    const r = await client.addDeliveryNote();
+    expect(r.kind).toBe("unknown");
+    if (r.kind === "unknown") {
+      expect(r.message).toContain("الجواب:");
+      expect(r.message).toContain("ADD-DELIVERY-NOTE");
+      expect(r.message).not.toContain(KEY);
+    }
+    next = { CHECK_API: { RESULT: "SUCCESS" }, "ADD-DELIVERY-NOTE": { RESULT: "ERROR", MESSAGE: "Quota", REF: "DN-2" } };
+    expect(await client.addDeliveryNote()).toMatchObject({ kind: "rejected" });
+    // الإضافة والحفظ: 2xx بلا خطأ معلن ← ok؛ خطأ معلن ← rejected مع الشكل.
+    next = { CHECK_API: { RESULT: "SUCCESS" }, "ADD-PARCEL-TO-DELIVERY-NOTE": { RESULT: "SUCCESS" } };
+    expect((await client.addParcelsToDeliveryNote("DN-1", ["TF1"])).kind).toBe("ok");
+    next = { CHECK_API: { RESULT: "SUCCESS" }, "SAVE-DELIVERY-NOTE": { RESULT: "ERROR", MESSAGE: "Empty delivery note" } };
+    const s = await client.saveDeliveryNote("DN-1");
+    expect(s).toMatchObject({ kind: "rejected" });
+    if (s.kind === "rejected") expect(s.message).toContain("Empty delivery note");
+  });
+});
