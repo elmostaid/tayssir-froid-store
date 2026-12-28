@@ -32,9 +32,9 @@ export type CampaignImageSlot = {
 
 /** الخانات المسموحة — قائمة مغلقة: لا يُكتب في الإعدادات مفتاح خارجها. */
 export const CAMPAIGN_IMAGE_SLOTS: CampaignImageSlot[] = [
-  { key: "washing-machines:standard", page: "washing-machines", type: "standard", pageLabel: "مكينات الصابون", label: "مكينة الصابون العادية" },
-  { key: "washing-machines:semi", page: "washing-machines", type: "semi", pageLabel: "مكينات الصابون", label: "مكينة الصابون نصف أوتوماتيك" },
   { key: "washing-machines:automatic", page: "washing-machines", type: "automatic", pageLabel: "مكينات الصابون", label: "مكينة الصابون أوتوماتيك" },
+  { key: "washing-machines:semi", page: "washing-machines", type: "semi", pageLabel: "مكينات الصابون", label: "مكينة الصابون نصف أوتوماتيك" },
+  { key: "washing-machines:standard", page: "washing-machines", type: "standard", pageLabel: "مكينات الصابون", label: "مكينة الصابون العادية" },
   { key: "water-heaters:gas", page: "water-heaters", type: "gas", pageLabel: "الشوفو", label: "قطع غيار الشوفو بالغاز" },
   { key: "water-heaters:electric", page: "water-heaters", type: "electric", pageLabel: "الشوفو", label: "قطع غيار الشوفو بالكهرباء" },
 ];

@@ -20,14 +20,15 @@ const BASE_PATH = "/washing-machines";
  * وحملة الشوفو أرتنا الثمن: الإعلان عرض الغازي والكهربائي، والصفحة فتحت
  * الغازي، والنتيجة 46,011 درهماً غازياً مقابل 2,064 كهربائياً. لذلك الدخول
  * من الإعلان صار يعرض الأنواع الثلاثة بالتساوي (انظر `campaignOverview.tsx`)،
- * والترتيب هنا لم يتغيّر فقط لتبقى الروابط والاختبارات القديمة على حالها.
+ * الترتيب الحالي (أوتوماتيك، نصف أوتوماتيك، عادية) اختيار صاحب المتجر
+ * (2026-12). الروابط `?type=` لا تتأثّر به: كل نوع يُطابَق بمفتاحه لا بموضعه.
  */
 export const WASHING_TABS: CampaignTab[] = [
   {
-    key: "standard",
-    label: "العادية",
-    fullLabel: "مكينة الصابون العادية",
-    categorySlug: "standard-washing-machine-parts",
+    key: "automatic",
+    label: "أوتوماتيك",
+    fullLabel: "مكينة الصابون أوتوماتيك",
+    categorySlug: "automatic-washing-machine-parts",
   },
   {
     key: "semi",
@@ -36,16 +37,16 @@ export const WASHING_TABS: CampaignTab[] = [
     categorySlug: "semi-automatic-washing-machine-parts",
   },
   {
-    key: "automatic",
-    label: "أوتوماتيك",
-    fullLabel: "مكينة الصابون أوتوماتيك",
-    categorySlug: "automatic-washing-machine-parts",
+    key: "standard",
+    label: "العادية",
+    fullLabel: "مكينة الصابون العادية",
+    categorySlug: "standard-washing-machine-parts",
   },
 ];
 
-const TITLE = "قطع غيار مكينات الصابون بالجملة";
+const TITLE = "قطع غيار مكينات الصابون";
 const DESCRIPTION =
-  "قطع غيار مكينات الصابون العادية ونصف الأوتوماتيكية والأوتوماتيكية — بالقطعة والجملة، الدفع عند الاستلام، والتوصيل لجميع مناطق المغرب.";
+  "قطع غيار مكينات الصابون الأوتوماتيكية ونصف الأوتوماتيكية والعادية — بالقطعة والجملة، الدفع عند الاستلام، والتوصيل لجميع مناطق المغرب.";
 
 export async function generateMetadata(): Promise<Metadata> {
   const siteUrl = getSiteUrl();
@@ -73,7 +74,7 @@ export default async function WashingMachinesPage({
     return (
       <CampaignOverview
         title={TITLE}
-        subtitle="العادية · نصف أوتوماتيك · أوتوماتيك — بالقطعة والجملة"
+        subtitle="أوتوماتيك · نصف أوتوماتيك · العادية — بالقطعة والجملة"
         hint="اختر نوع المكينة ديالك وشوف القطع المناسبة ليها."
         basePath={BASE_PATH}
         tabs={WASHING_TABS}
@@ -89,7 +90,7 @@ export default async function WashingMachinesPage({
   return (
     <CampaignLanding
       title={TITLE}
-      subtitle="العادية · نصف أوتوماتيك · أوتوماتيك — بالقطعة والجملة"
+      subtitle="أوتوماتيك · نصف أوتوماتيك · العادية — بالقطعة والجملة"
       hint="اختر نوع المكينة ديالك وشوف القطع المناسبة ليها."
       basePath={BASE_PATH}
       tabs={WASHING_TABS}

@@ -44,9 +44,9 @@ export const SECTION_PAGES = [
 ] as const;
 
 export const SECTION_SLOTS: SectionSlot[] = [
-  { key: "washing-machines:standard", page: "washing-machines", type: "standard", categorySlug: "standard-washing-machine-parts", label: "مكينة الصابون العادية" },
-  { key: "washing-machines:semi", page: "washing-machines", type: "semi", categorySlug: "semi-automatic-washing-machine-parts", label: "مكينة الصابون نصف أوتوماتيك" },
   { key: "washing-machines:automatic", page: "washing-machines", type: "automatic", categorySlug: "automatic-washing-machine-parts", label: "مكينة الصابون أوتوماتيك" },
+  { key: "washing-machines:semi", page: "washing-machines", type: "semi", categorySlug: "semi-automatic-washing-machine-parts", label: "مكينة الصابون نصف أوتوماتيك" },
+  { key: "washing-machines:standard", page: "washing-machines", type: "standard", categorySlug: "standard-washing-machine-parts", label: "مكينة الصابون العادية" },
   { key: "water-heaters:gas", page: "water-heaters", type: "gas", categorySlug: "gas-water-heater-parts", label: "الشوفو بالغاز" },
   { key: "water-heaters:electric", page: "water-heaters", type: "electric", categorySlug: "electric-water-heater-parts", label: "الشوفو بالكهرباء" },
 ];

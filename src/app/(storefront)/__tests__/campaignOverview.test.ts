@@ -18,7 +18,7 @@ describe("الوجه المحايد لصفحة مكينات الصابون", () 
 
   test("الفرق الجوهري عن resolveTab: الغياب لا يعني «الأول»", () => {
     // resolveTab القديمة ترجع التصنيف الأول — وهو بالضبط الانحياز المُصلَح.
-    expect(resolveTab(WASHING_TABS).key).toBe("standard");
+    expect(resolveTab(WASHING_TABS).key).toBe("automatic");
     // أما الوجه المحايد فلا يختار شيئاً.
     expect(resolveLandingView(WASHING_TABS, undefined).mode).toBe("overview");
   });
@@ -50,15 +50,15 @@ describe("الوجه المحايد لصفحة مكينات الصابون", () 
 
   test("للأنواع الثلاثة اسم كامل مكتوب بصيغة الإعلان", () => {
     expect(WASHING_TABS.map((tab) => tab.fullLabel)).toEqual([
-      "مكينة الصابون العادية",
-      "مكينة الصابون نصف أوتوماتيك",
       "مكينة الصابون أوتوماتيك",
+      "مكينة الصابون نصف أوتوماتيك",
+      "مكينة الصابون العادية",
     ]);
     // والاسم القصير يبقى للزرّ داخل شريط التبويبات.
     expect(WASHING_TABS.map((tab) => tab.label)).toEqual([
-      "العادية",
-      "نصف أوتوماتيك",
       "أوتوماتيك",
+      "نصف أوتوماتيك",
+      "العادية",
     ]);
   });
 

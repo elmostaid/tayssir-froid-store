@@ -4,10 +4,10 @@ import { WASHING_TABS } from "@/app/(storefront)/washing-machines/page";
 import { HEATER_TABS } from "@/app/(storefront)/water-heaters/page";
 
 describe("تبويبات صفحات الحملة", () => {
-  test("مكينات الصابون: ثلاثة أنواع، والعادية هي الافتراضي", () => {
-    expect(WASHING_TABS.map((t) => t.key)).toEqual(["standard", "semi", "automatic"]);
-    expect(WASHING_TABS[0].label).toBe("العادية");
-    expect(resolveTab(WASHING_TABS).categorySlug).toBe("standard-washing-machine-parts");
+  test("مكينات الصابون: ثلاثة أنواع بالترتيب أوتوماتيك، نصف أوتوماتيك، عادية", () => {
+    expect(WASHING_TABS.map((t) => t.key)).toEqual(["automatic", "semi", "standard"]);
+    expect(WASHING_TABS[0].label).toBe("أوتوماتيك");
+    expect(resolveTab(WASHING_TABS).categorySlug).toBe("automatic-washing-machine-parts");
   });
 
   test("الشوفو: نوعان، والغازي هو الافتراضي", () => {
@@ -27,9 +27,9 @@ describe("تبويبات صفحات الحملة", () => {
       const tab = resolveTab(WASHING_TABS, bad);
       expect(WASHING_TABS).toContain(tab);
     }
-    expect(resolveTab(WASHING_TABS, "nope").key).toBe("standard");
+    expect(resolveTab(WASHING_TABS, "nope").key).toBe("automatic");
     // "gas" تبويبٌ صالح في صفحة الشوفو، لكنه غريب هنا — فيُرفض.
-    expect(resolveTab(WASHING_TABS, "gas").key).toBe("standard");
+    expect(resolveTab(WASHING_TABS, "gas").key).toBe("automatic");
   });
 
   test("كل تبويب يشير إلى تصنيف حقيقي موجود في المتجر", () => {
