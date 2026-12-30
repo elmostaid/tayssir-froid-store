@@ -108,7 +108,7 @@ export function MobileNav({
                     onClick={() => setOpen(false)}
                     className="flex min-h-11 items-center rounded-lg px-3 py-2.5 text-sm font-medium text-neutral-700 hover:bg-neutral-100"
                   >
-                    {item.label}
+                    <NavLabel label={item.label} />
                   </Link>
                 ))}
               </nav>
@@ -128,5 +128,19 @@ export function MobileNav({
           document.body
         )}
     </div>
+  );
+}
+
+/**
+ * على الشاشات الضيقة قد يلتفّ الاسم الطويل على سطرين: ما بين القوسين يبقى
+ * كتلة واحدة، فيكون الالتفاف قبل «(» لا وسط «نصف اتومتيك». النص نفسه لا يتغيّر.
+ */
+function NavLabel({ label }: { label: string }) {
+  const at = label.indexOf(" (");
+  if (at < 0) return <>{label}</>;
+  return (
+    <span>
+      {label.slice(0, at)} <span className="whitespace-nowrap">{label.slice(at + 1)}</span>
+    </span>
   );
 }
