@@ -3,15 +3,15 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "@/components/Link";
-import type { Category } from "@/lib/types";
+import type { NavItem } from "@/lib/navigation";
 import { WhatsAppInquiryLink } from "@/components/WhatsAppInquiryLink";
 
 export function MobileNav({
-  categories,
+  items,
   whatsappNumber,
   inquiryMessage,
 }: {
-  categories: Category[];
+  items: NavItem[];
   whatsappNumber: string;
   inquiryMessage: string;
 }) {
@@ -99,16 +99,16 @@ export function MobileNav({
               </button>
             </form>
 
-            {categories.length > 0 && (
+            {items.length > 0 && (
               <nav aria-label="التصنيفات" className="mt-5 flex flex-col gap-1">
-                {categories.map((category) => (
+                {items.map((item) => (
                   <Link
-                    key={category.id}
-                    href={`/category/${category.slug}`}
+                    key={item.key}
+                    href={item.href}
                     onClick={() => setOpen(false)}
                     className="flex min-h-11 items-center rounded-lg px-3 py-2.5 text-sm font-medium text-neutral-700 hover:bg-neutral-100"
                   >
-                    {category.name_ar}
+                    {item.label}
                   </Link>
                 ))}
               </nav>

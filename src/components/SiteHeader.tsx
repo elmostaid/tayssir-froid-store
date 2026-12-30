@@ -7,6 +7,7 @@ import { THUMB_WIDTHS } from "@/lib/images/variants";
 import { CartBadge } from "@/components/CartBadge";
 import { HeaderWhatsAppButton } from "@/components/HeaderWhatsAppButton";
 import { MobileNav } from "@/components/MobileNav";
+import { buildNavItems } from "@/lib/navigation";
 
 export async function SiteHeader() {
   // نفس القائمة المُصفَّاة بالضبط تُستعمل هنا لكل من قائمة الحاسوب (أسفل)
@@ -15,6 +16,10 @@ export async function SiteHeader() {
     getFilteredCategories("SiteHeader.getCategories"),
     safeQuery(() => getSettings(), FALLBACK_SETTINGS, "SiteHeader.getSettings"),
   ]);
+
+  // روابط القائمة: التصنيفات الثلاثة لمكينة الصابون تُعرض رابطاً واحداً نحو
+  // /washing-machines (عرض فقط — انظر lib/navigation.ts).
+  const navItems = buildNavItems(categories);
 
   // الرابط نفسه يُبنى في المتصفح لحظة الضغط، بمرجع Q- — انظر WhatsAppInquiryLink.
   const inquiryMessage = `مرحباً، عندي سؤال بخصوص منتجات ${settings.storeName}.`;
@@ -28,7 +33,7 @@ export async function SiteHeader() {
           أن يخسر الشعار أو البحث أو القائمة شيئاً. */}
       <div className="mx-auto flex max-w-6xl items-center gap-2 px-3 py-2 sm:gap-3 sm:px-4 sm:py-2.5">
         <MobileNav
-          categories={categories}
+          items={navItems}
           whatsappNumber={settings.whatsappNumber}
           inquiryMessage={inquiryMessage}
         />
@@ -101,18 +106,18 @@ export async function SiteHeader() {
         </div>
       </div>
 
-      {categories.length > 0 && (
+      {navItems.length > 0 && (
         <nav
           aria-label="التصنيفات"
           className="mx-auto hidden max-w-6xl gap-2 overflow-x-auto px-4 pb-3 text-sm md:flex"
         >
-          {categories.map((category) => (
+          {navItems.map((item) => (
             <Link
-              key={category.id}
-              href={`/category/${category.slug}`}
+              key={item.key}
+              href={item.href}
               className="shrink-0 rounded-full border border-neutral-200 px-3 py-1.5 text-neutral-700 transition-colors hover:border-brand-turquoise hover:text-brand-turquoise-dark"
             >
-              {category.name_ar}
+              {item.label}
             </Link>
           ))}
         </nav>
