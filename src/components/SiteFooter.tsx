@@ -27,8 +27,9 @@ export async function SiteFooter() {
           <span className="font-semibold text-neutral-800">Tayssir Froid</span>
         </div>
         <p className="mt-3">
-          بيع قطع غيار الغسالات والثلاجات والمجمدات والمكيفات بالجملة —
-          للتجار والصنايعية ومحلات قطع الغيار.
+          تيسير فروة — متخصصون في بيع قطع غيار الأجهزة المنزلية ومستلزمات
+          التبريد والتكييف بأثمنة الجملة ونصف الجملة للتجار والحرفيين ومحلات
+          قطع الغيار.
         </p>
         <p className="mt-1">{settings.storeCity}</p>
         <p className="mt-1">

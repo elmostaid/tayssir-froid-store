@@ -106,10 +106,12 @@ export async function SiteHeader() {
         </div>
       </div>
 
+      {/* الحاسوب: التصنيفات تلتفّ على سطر ثانٍ عند الحاجة — لا تمرير أفقي
+          ولا اسم مقطوع. الهاتف له قائمته الخاصة (MobileNav). */}
       {navItems.length > 0 && (
         <nav
           aria-label="التصنيفات"
-          className="mx-auto hidden max-w-6xl gap-2 overflow-x-auto px-4 pb-3 text-sm md:flex"
+          className="mx-auto hidden max-w-6xl flex-wrap gap-x-2 gap-y-1.5 px-4 pb-3 text-sm md:flex"
         >
           {navItems.map((item) => (
             <Link

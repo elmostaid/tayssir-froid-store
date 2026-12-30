@@ -240,7 +240,7 @@ export default async function HomePage() {
       <HowToOrder />
 
       {categories.length > 0 && (
-        <section id="categories" className="mt-8 scroll-mt-20">
+        <section id="categories" className="mt-8 scroll-mt-20 md:scroll-mt-44">
           <h2 className="border-r-4 border-brand-turquoise pr-3 text-lg font-bold text-neutral-800">
             التصنيفات
           </h2>
