@@ -39,3 +39,22 @@ export function buildNavItems(categories: Category[]): NavItem[] {
   }
   return items;
 }
+
+/**
+ * روابط مربع «كتقلّب على شي حاجة أخرى؟»: نفس روابط القائمة الرئيسية، ناقص
+ * التصنيف الذي يوجد فيه الزائر (`currentSlugs`). أي نوع من مكينة الصابون
+ * يُخفي الرابط الموحّد كله، لأن الأنواع الثلاثة وجهة واحدة في القائمة.
+ */
+export function buildOtherNavItems(
+  categories: Category[],
+  currentSlugs: readonly string[] = []
+): NavItem[] {
+  const onWashing = currentSlugs.some((slug) => WASHING_CATEGORY_SLUGS.includes(slug));
+  return buildNavItems(
+    categories.filter(
+      (category) =>
+        !currentSlugs.includes(category.slug) &&
+        !(onWashing && WASHING_CATEGORY_SLUGS.includes(category.slug))
+    )
+  );
+}

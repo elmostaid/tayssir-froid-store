@@ -17,6 +17,7 @@ import { WhatsAppInquiryLink } from "@/components/WhatsAppInquiryLink";
 import { DELIVERY_AVAILABILITY, DELIVERY_COST_TIMING } from "@/lib/delivery";
 import { safeQuery } from "@/lib/safeQuery";
 import { AddToCartForm } from "@/components/AddToCartForm";
+import { OtherCategories } from "@/components/OtherCategories";
 import { ProductViewContentPixel } from "@/components/ProductViewContentPixel";
 import { ProductViewItemGa } from "@/components/ProductViewItemGa";
 import { ProductViewAnalytics } from "@/components/ProductViewAnalytics";
@@ -288,6 +289,8 @@ export default async function ProductPage({ params }: Props) {
           </ul>
         </div>
       </div>
+
+      <OtherCategories currentSlugs={[product.category_slug]} />
     </div>
   );
 }

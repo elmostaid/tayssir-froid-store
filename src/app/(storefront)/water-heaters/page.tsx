@@ -45,15 +45,6 @@ const SUBTITLE = "سخانات الماء بالغاز · سخانات الما�
 const AUDIENCE = "بيع بالجملة للتجار والحرفيين";
 const HINT = "اختر نوع الشوفو وشوف القطع ديالو.";
 
-/** المخرج لبقية المتجر — بلا الشوفو نفسه، وبمكينات الصابون مكانه. */
-const OTHER_CATEGORIES = [
-  { href: "/washing-machines", label: "قطع غيار مكينات الصابون" },
-  { href: "/category/refrigerator-spare-parts", label: "قطع غيار الثلاجات" },
-  { href: "/category/split-ac-parts", label: "المكيفات سبليت" },
-  { href: "/category/pressure-cooker-parts", label: "الكوكوط" },
-  { href: "/", label: "كل التصنيفات" },
-];
-
 export async function generateMetadata(): Promise<Metadata> {
   const siteUrl = getSiteUrl();
   return {
@@ -84,7 +75,6 @@ export default async function WaterHeatersPage({
         tabs={HEATER_TABS}
         pageKey="water-heaters"
         typesLabel="أنواع الشوفو"
-        otherCategories={OTHER_CATEGORIES}
       />
     );
   }

@@ -8,6 +8,7 @@ import {
 } from "@/lib/queries/catalog";
 import type { Category } from "@/lib/types";
 import { ProductCard } from "@/components/ProductCard";
+import { OtherCategories } from "@/components/OtherCategories";
 import { safeQuery } from "@/lib/safeQuery";
 import { LoadMoreProducts } from "@/components/LoadMoreProducts";
 import { ServiceUnavailableError } from "@/lib/serviceUnavailable";
@@ -185,6 +186,8 @@ export default async function CategoryPage({ params, searchParams }: Props) {
           />
         </>
       )}
+
+      <OtherCategories currentSlugs={[category.slug]} />
     </div>
   );
 }

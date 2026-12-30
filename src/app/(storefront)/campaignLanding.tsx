@@ -3,6 +3,7 @@ import { getProducts, getProductIdsWithVariants } from "@/lib/queries/catalog";
 import type { CatalogProduct } from "@/lib/types";
 import { getSettings, FALLBACK_SETTINGS } from "@/lib/queries/settings";
 import { ProductCard } from "@/components/ProductCard";
+import { OtherCategories } from "@/components/OtherCategories";
 import { LoadMoreProducts } from "@/components/LoadMoreProducts";
 import { safeQuery } from "@/lib/safeQuery";
 import { ServiceUnavailableError } from "@/lib/serviceUnavailable";
@@ -214,36 +215,7 @@ export async function CampaignLanding({
           زائر الإعلان يهبط على نوع جهاز واحد، وقد يكون جاء لقطعة ويحتاج
           أخرى من تصنيف آخر — والسلة واحدة فيستطيع جمعهما في طلب واحد.
           بلا هذا القسم تصير الصفحة طريقاً مسدوداً لمن لم يجد قطعته. */}
-      <section className="mt-8 rounded-xl bg-brand-turquoise-tint p-4">
-        <h2 className="text-sm font-bold text-neutral-800">كتقلّب على شي حاجة أخرى؟</h2>
-        <p className="mt-1 text-xs text-neutral-600">
-          كلشي كيتزاد لنفس السلة، وتقدر تكمل طلبية وحدة فيها كل اللي اخترتي.
-        </p>
-        <div className="mt-2 flex flex-wrap gap-1.5">
-          {OTHER_CATEGORIES.map((category) => (
-            <Link
-              key={category.href}
-              href={category.href}
-              className="flex min-h-9 items-center rounded-full border border-neutral-300 bg-white px-3 text-xs font-medium text-neutral-700 transition-colors hover:border-brand-turquoise hover:text-brand-turquoise-dark"
-            >
-              {category.label}
-            </Link>
-          ))}
-        </div>
-      </section>
+      <OtherCategories currentSlugs={tabs.map((tab) => tab.categorySlug)} />
     </div>
   );
 }
-
-/**
- * روابط ثابتة إلى تصنيفات حقيقية موجودة. مكتوبة هنا لا مُستعلَمة: قائمة
- * التصنيفات الكاملة متاحة أصلاً في القائمة (☰) وفي الصفحة الرئيسية، وهذه
- * اختصارٌ لأكثرها طلباً — فلا تستحقّ استعلاماً إضافياً على كل زيارة.
- */
-const OTHER_CATEGORIES = [
-  { href: "/category/refrigerator-spare-parts", label: "قطع غيار الثلاجات" },
-  { href: "/category/split-ac-parts", label: "المكيفات سبليت" },
-  { href: "/category/electric-oven-parts", label: "الفرن الكهربائي" },
-  { href: "/category/pressure-cooker-parts", label: "الكوكوط" },
-  { href: "/", label: "كل التصنيفات" },
-];

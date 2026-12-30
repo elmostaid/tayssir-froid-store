@@ -7,6 +7,7 @@ import { findSectionSlot, selectSectionProducts, type SectionConfig } from "@/li
 import { resolveCampaignCardImages } from "@/lib/campaignCardImages";
 import { CampaignTypeCards, type CampaignTypeCard } from "@/app/(storefront)/campaignTypeCards";
 import { ProductCard } from "@/components/ProductCard";
+import { OtherCategories } from "@/components/OtherCategories";
 import { safeQuery } from "@/lib/safeQuery";
 import { ServiceUnavailableError } from "@/lib/serviceUnavailable";
 import type { CampaignTab } from "@/app/(storefront)/campaignLanding";
@@ -88,7 +89,6 @@ export async function CampaignOverview({
   pageKey,
   typesLabel,
   audience,
-  otherCategories = OVERVIEW_OTHER_CATEGORIES,
 }: {
   title: string;
   subtitle: string;
@@ -102,7 +102,6 @@ export async function CampaignOverview({
   typesLabel: string;
   /** سطر الجمهور (مثلاً: للتجار والحرفيين) — اختياري. */
   audience?: string;
-  otherCategories?: { href: string; label: string }[];
 }) {
   // استعلام لكل نوع، متوازية. الحارس لكل واحد على حدة مقصود: عطل تصنيف
   // واحد لا يجوز أن يُخفي النوعين الآخرين — صفحة فيها نوعان أنفع لزائر
@@ -267,36 +266,7 @@ export async function CampaignOverview({
       {/* المخرج إلى بقية المتجر — نفس قسم `CampaignLanding` ولنفس السبب:
           السلة واحدة، فمن جاء لقطعة ويحتاج أخرى من تصنيف آخر يجمعهما في
           طلب واحد بدل أن تصير الصفحة طريقاً مسدوداً. */}
-      <section className="mt-10 rounded-xl bg-brand-turquoise-tint p-4">
-        <h2 className="text-sm font-bold text-neutral-800">كتقلّب على شي حاجة أخرى؟</h2>
-        <p className="mt-1 text-xs text-neutral-600">
-          كلشي كيتزاد لنفس السلة، وتقدر تكمل طلبية وحدة فيها كل اللي اخترتي.
-        </p>
-        <div className="mt-2 flex flex-wrap gap-1.5">
-          {otherCategories.map((category) => (
-            <Link
-              key={category.href}
-              href={category.href}
-              className="flex min-h-9 items-center rounded-full border border-neutral-300 bg-white px-3 text-xs font-medium text-neutral-700 transition-colors hover:border-brand-turquoise hover:text-brand-turquoise-dark"
-            >
-              {category.label}
-            </Link>
-          ))}
-        </div>
-      </section>
+      <OtherCategories currentSlugs={tabs.map((tab) => tab.categorySlug)} />
     </div>
   );
 }
-
-/**
- * روابط ثابتة إلى تصنيفات حقيقية. مكتوبة لا مُستعلَمة — نفس قاعدة
- * `CampaignLanding`: القائمة الكاملة متاحة في القائمة (☰) والصفحة
- * الرئيسية، فلا تستحقّ استعلاماً إضافياً على كل زيارة.
- */
-const OVERVIEW_OTHER_CATEGORIES = [
-  { href: "/category/refrigerator-spare-parts", label: "قطع غيار الثلاجات" },
-  { href: "/category/split-ac-parts", label: "المكيفات سبليت" },
-  { href: "/category/gas-water-heater-parts", label: "الشوفو الغازي" },
-  { href: "/category/pressure-cooker-parts", label: "الكوكوط" },
-  { href: "/", label: "كل التصنيفات" },
-];

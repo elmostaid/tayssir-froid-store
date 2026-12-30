@@ -10,6 +10,7 @@ import {
 } from "@/lib/queries/catalog";
 import { getSettings, getFeaturedDisplayImages, FALLBACK_SETTINGS } from "@/lib/queries/settings";
 import { ProductCard } from "@/components/ProductCard";
+import { OtherCategories } from "@/components/OtherCategories";
 import { ProductImage } from "@/components/ProductImage";
 import { CategoryIcon } from "@/components/CategoryIcon";
 import { HowToOrder } from "@/components/HowToOrder";
@@ -339,6 +340,8 @@ export default async function HomePage() {
           </>
         )}
       </section>
+
+      <OtherCategories allHref="#categories" />
     </div>
   );
 }

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { searchProducts, getProductIdsWithVariants } from "@/lib/queries/catalog";
 import { ProductCard } from "@/components/ProductCard";
+import { OtherCategories } from "@/components/OtherCategories";
 import { safeQuery } from "@/lib/safeQuery";
 import { getSettings, FALLBACK_SETTINGS } from "@/lib/queries/settings";
 
@@ -81,6 +82,8 @@ export default async function SearchPage({ searchParams }: Props) {
           </div>
         </>
       )}
+
+      <OtherCategories />
     </div>
   );
 }
