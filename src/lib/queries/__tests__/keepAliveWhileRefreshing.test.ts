@@ -27,8 +27,8 @@ describe("تجديد الكاش لا يُجمَّد في منتصفه", () => {
     const held = after.mock.calls[0][0] as Promise<unknown>;
     expect(await settledWithin(5000, held)).toBe(false);
     finish("بيانات");
-    expect(await settledWithin(400, held)).toBe(false); // مازالت الكتابة في المخزن
-    expect(await settledWithin(200, held)).toBe(true);
+    expect(await settledWithin(150, held)).toBe(false); // مازالت الكتابة في المخزن
+    expect(await settledWithin(100, held)).toBe(true);
   });
 
   test("فشل الاستعلام يصل لصاحبه كما هو، ولا يُرفض الحجز", async () => {
