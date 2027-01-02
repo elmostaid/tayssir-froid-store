@@ -8,6 +8,7 @@ import {
   CATALOG_TAG,
   CATALOG_REVALIDATE_SECONDS,
   isMissingCacheContext,
+  keepAliveWhileRefreshing,
 } from "@/lib/queries/catalogCache";
 import type {
   Category,
@@ -84,10 +85,14 @@ function cachedCatalogQuery<Args extends unknown[], Result>(
   // يُغطّي كل استعلامات الفهرس المُخزَّنة، ولا يرسل شيئاً إلى القاعدة: إن
   // لم تمرّ فجوة خمول فلا شيء يحدث — راجع dbResilience.ts.
   const cached = unstable_cache(
-    async (...args: Args): Promise<Result> => {
-      await dbGuard.ensureLive();
-      return run(...args);
-    },
+    (...args: Args): Promise<Result> =>
+      // بدونها تُجمَّد النسخة في منتصف التجديد بعد تنقّل داخلي (RSC).
+      keepAliveWhileRefreshing(
+        (async () => {
+          await dbGuard.ensureLive();
+          return run(...args);
+        })()
+      ),
     keyParts,
     {
       tags: [CATALOG_TAG],

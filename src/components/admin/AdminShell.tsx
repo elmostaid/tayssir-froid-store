@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import type { AdminRole } from "@/lib/auth/requireAdmin";
+import { AdminNavigationOverlay } from "@/components/admin/AdminNavigationOverlay";
 import { AdminHeader } from "@/components/admin/AdminHeader";
 import { NewOrdersIconBadge, NewOrdersMenuBadge } from "@/components/admin/NewOrdersBadge";
 
@@ -36,6 +37,9 @@ export function AdminShell({
           </Suspense>
         }
       />
+      <Suspense fallback={null}>
+        <AdminNavigationOverlay />
+      </Suspense>
       <main className="mx-auto max-w-4xl px-4 py-6">{children}</main>
     </div>
   );

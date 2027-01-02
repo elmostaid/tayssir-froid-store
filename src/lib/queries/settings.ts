@@ -16,6 +16,7 @@ import {
   CATALOG_TAG,
   CATALOG_REVALIDATE_SECONDS,
   isMissingCacheContext,
+  keepAliveWhileRefreshing,
 } from "@/lib/queries/catalogCache";
 
 export type StoreSettings = {
@@ -76,10 +77,13 @@ const runSettingsQuery = async () => sql<{ key: string; value: unknown }[]>`
 // الكاش في الخلفية يُنفِّذها Next خارج أي نداء لـsafeQuery، فلا يمرّ من
 // الفحص إن كان خارجها.
 const cachedSettings = unstable_cache(
-  async () => {
-    await dbGuard.ensureLive();
-    return runSettingsQuery();
-  },
+  async () =>
+    keepAliveWhileRefreshing(
+      (async () => {
+        await dbGuard.ensureLive();
+        return runSettingsQuery();
+      })()
+    ),
   ["store-settings"],
   {
     tags: [CATALOG_TAG],

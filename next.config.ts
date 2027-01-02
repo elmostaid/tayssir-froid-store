@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { adminResumeRewrites } from "./src/lib/auth/adminResumeRewrites";
 
 // next/image يرفض عرض أي صورة من مضيف خارجي غير مُدرَج صراحةً فـ
 // remotePatterns (يرمي استثناءً وقت التصيير — بالضبط سبب "Server Error"
@@ -86,6 +87,16 @@ const nextConfig: NextConfig = {
   // بلا أي استعمال. استبعادها يُعيد تلك الدوال إلى حجمها قبل التحسين بالضبط.
   outputFileTracingExcludes: {
     "/*": ["public/_opt/**"],
+  },
+
+  // أول دخول للإدارة بعد الخمول: شاشة تحميل ثابتة من CDN بدل شاشة بيضاء —
+  // راجع src/lib/auth/adminResumeRewrites.ts. لا أثر لها على صفحات الزبناء.
+  async rewrites() {
+    return {
+      beforeFiles: adminResumeRewrites(process.env.NEXT_PUBLIC_SUPABASE_URL),
+      afterFiles: [],
+      fallback: [],
+    };
   },
 
   // ملفات public/ تُقدَّم افتراضياً بـ"max-age=0, must-revalidate": كل صورة

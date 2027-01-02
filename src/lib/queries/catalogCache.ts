@@ -1,4 +1,5 @@
 import { revalidateTag, updateTag } from "next/cache";
+import { after } from "next/server";
 
 /**
  * وسم واحد لكل ما يقرأه الزبون من الكتالوج (تصنيفات، منتجات، صور، متغيّرات،
@@ -69,4 +70,40 @@ export function isMissingCacheContext(error: unknown): boolean {
     error.message.includes("incrementalCache") &&
     error.message.includes("unstable_cache")
   );
+}
+
+/** وقت كتابة النتيجة في مخزن Vercel بعد انتهاء الاستعلام (طلب شبكة قصير). */
+const CACHE_WRITE_GRACE_MS = 500;
+
+/**
+ * تُبقي نسخة الخادم مستيقظة حتى ينتهي تجديد الكاش في الخلفية.
+ *
+ * ## العطل الذي تُصلحه (2 يناير، 03:41:12 — خطآن 57014 بعد 14.6 ثانية)
+ *
+ * حين تمرّ دقيقة على بيانات مخزَّنة، يُجيب Next الزائر بالنسخة القديمة فوراً
+ * ويُجدِّدها في الخلفية. ومع فتح صفحة كاملة (HTML) يُسجَّل التجديد عند Vercel
+ * (`waitUntil`) فتبقى النسخة حيّة. لكن في **التنقّل الداخلي** بين الصفحات
+ * (طلب RSC) لا يُسجَّل شيء: `generateDynamicFlightRenderResult` في Next
+ * 16.2.12 لا تنادي `executeRevalidates`. فتُجمِّد Vercel النسخة بعد الجواب
+ * والاستعلام في منتصفه، وعند أول طلب لاحق تستيقظ فتجد كل المهلات قد انتهت.
+ *
+ * الزبون لم يكن يرى الخطأ (يأخذ النسخة المخزَّنة)، لكن التجديد كان يضيع،
+ * والاتصال معه، ويمتلئ السجل بأخطاء لا سبب لها في القاعدة.
+ *
+ * تُنادى من **داخل** الدالة المخزَّنة، فلا تكلّف شيئاً حين يُجيب المخزن. وفي
+ * صفحات HTML تكرار لا ضرر منه لما يفعله Next أصلاً.
+ */
+export function keepAliveWhileRefreshing<T>(work: Promise<T>): Promise<T> {
+  const settled = work
+    .then(
+      () => undefined,
+      () => undefined
+    )
+    .then(() => new Promise<void>((resolve) => setTimeout(resolve, CACHE_WRITE_GRACE_MS)));
+  try {
+    after(settled);
+  } catch {
+    // خارج سياق طلب (اختبارات، سكريبتات): لا نسخة خادم تُجمَّد أصلاً.
+  }
+  return work;
 }

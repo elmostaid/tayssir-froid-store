@@ -2,6 +2,7 @@ import { type NextRequest, NextResponse } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { createTimeoutFetch, SUPABASE_AUTH_FETCH_TIMEOUT_MS } from "@/lib/supabase/fetchWithTimeout";
+import { writeAdminFreshCookie } from "@/lib/auth/sessionFreshness";
 
 /**
  * proxy (اسم middleware الجديد في Next.js 16) يُحدِّث جلسة Supabase Auth
@@ -84,7 +85,17 @@ export async function proxy(request: NextRequest) {
   );
 
   try {
-    await supabase.auth.getUser();
+    // getSession لا getUser: المطلوب هنا التجديد وحده. getSession تُجدِّد
+    // التوكن إن قارب نهايته وتكتب كوكيزه، وإلا لا تُرسل شيئاً. أما سؤال
+    // «هل الجلسة صالحة فعلاً؟» فتطرحه getAdminUser() داخل كل صفحة وكل
+    // Server Action — كان يُطرح هنا أيضاً ثم تُرمى نتيجته بلا استعمال.
+    const { data } = await supabase.auth.getSession();
+    if (data.session) {
+      writeAdminFreshCookie(
+        (name, value, options) => response.cookies.set(name, value, options),
+        data.session.expires_at
+      );
+    }
   } catch (error) {
     // فشل/انتهاء مهلة هنا لا يُعطِّل الطلب — هذا middleware لا يحمي أي شيء
     // بحد ذاته (فقط تجديد اختياري للتوكن)، والحماية الحقيقية فـ
@@ -96,6 +107,35 @@ export async function proxy(request: NextRequest) {
   return response;
 }
 
+/**
+ * لا يُنفَّذ `proxy` إلا حين قد تحتاج الجلسة إلى تجديد: علامة
+ * `tf-admin-fresh` غائبة (راجع sessionFreshness.ts). Vercel تفحص الشرط في
+ * شبكتها، فلا تُقلع أي دالة في باقي الحالات.
+ *
+ * وفتح **صفحة** والجلسة قديمة تتكفّل به شاشة التحميل الثابتة
+ * (adminResumeRewrites.ts)، لذلك يُستثنى طلب HTML من القاعدة الأولى. القاعدتان
+ * الأخريان تُعيدان ما لا تعرضه تلك الشاشة: إرسال نموذج، وروابط PDF والملفات.
+ *
+ * ⚠️ Next يقرأ هذه القيم وقت البناء فيجب أن تبقى نصوصاً حرفية؛
+ * adminResume.test.ts يتأكد أنها تطابق الثوابت.
+ */
 export const config = {
-  matcher: ["/admin/:path*"],
+  matcher: [
+    {
+      source: "/admin/:path*",
+      missing: [
+        { type: "cookie", key: "tf-admin-fresh" },
+        { type: "header", key: "accept", value: ".*text/html.*" },
+      ],
+    },
+    {
+      source: "/admin/:path*",
+      has: [{ type: "header", key: "content-type" }],
+      missing: [{ type: "cookie", key: "tf-admin-fresh" }],
+    },
+    {
+      source: "/admin/:path(.*/(?:picking-slip\\.pdf|ozon-labels|print|file|upload))",
+      missing: [{ type: "cookie", key: "tf-admin-fresh" }],
+    },
+  ],
 };

@@ -1,9 +1,11 @@
 "use server";
 
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { sql } from "@/lib/db";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
+import { writeAdminFreshCookie } from "@/lib/auth/sessionFreshness";
 
 export type LoginState = { error: string | null };
 
@@ -39,6 +41,13 @@ export async function signInAdmin(
     await supabase.auth.signOut();
     return { error: "هذا الحساب غير مخوَّل بالدخول إلى لوحة الإدارة." };
   }
+
+  // التوكن وُلد للتو: لا حاجة لتجديده في أول صفحة بعد الدخول.
+  const cookieStore = await cookies();
+  writeAdminFreshCookie(
+    (name, value, options) => cookieStore.set(name, value, options),
+    data.session?.expires_at
+  );
 
   // Staff ليس له حق الدخول إلى /admin (لوحة التحكم الرئيسية) — توجيهه مباشرة
   // إلى /admin/orders بدل تركه يصطدم بارتداد فوري (نفس منطق الصلاحيات فـ

@@ -1,15 +1,21 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-// عدّاد حقيقي لنداءات auth.getUser() — هو كل ما يقيسه هذا الملف.
-const getUser = vi.hoisted(() => vi.fn(async () => ({ data: { user: null } })));
+// عدّاد نداءات التجديد (getSession)، ومعه getUser: لم يعد الوسيط يسأل عن صحة
+// الجلسة إطلاقاً — ذلك عمل getAdminUser() في كل صفحة.
+type FakeSession = { expires_at: number } | null;
+const getSession = vi.hoisted(() =>
+  vi.fn(async (): Promise<{ data: { session: FakeSession } }> => ({ data: { session: null } }))
+);
+const getUser = vi.hoisted(() => vi.fn());
 vi.mock("@supabase/ssr", () => ({
-  createServerClient: () => ({ auth: { getUser } }),
+  createServerClient: () => ({ auth: { getSession, getUser } }),
 }));
 
 import { proxy } from "@/proxy";
 
 beforeEach(() => {
+  getSession.mockClear();
   getUser.mockClear();
   process.env.NEXT_PUBLIC_SUPABASE_URL = "https://example.supabase.co";
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = "anon-key";
@@ -36,7 +42,7 @@ describe("proxy — تجديد الجلسة بلا ضجيج", () => {
     await proxy(request({ purpose: "prefetch" }));
     await proxy(request({ "x-purpose": "prefetch" }));
 
-    expect(getUser).not.toHaveBeenCalled();
+    expect(getSession).not.toHaveBeenCalled();
   });
 
   /**
@@ -48,11 +54,30 @@ describe("proxy — تجديد الجلسة بلا ضجيج", () => {
    */
   test("التنقّل الحقيقي يُجدِّد الجلسة كالعادة", async () => {
     await proxy(request());
-    expect(getUser).toHaveBeenCalledTimes(1);
+    expect(getSession).toHaveBeenCalledTimes(1);
 
     // طلب RSC ناتج عن نقرة فعلية (بلا ترويسة prefetch) تنقّلٌ حقيقي أيضاً.
     await proxy(request({ rsc: "1" }));
-    expect(getUser).toHaveBeenCalledTimes(2);
+    expect(getSession).toHaveBeenCalledTimes(2);
+  });
+
+  test("لا يُكرّر سؤال «هل الجلسة صالحة؟» الذي تطرحه الصفحة نفسها", async () => {
+    await proxy(request());
+    expect(getUser).not.toHaveBeenCalled();
+  });
+
+  test("جلسة صالحة: يكتب علامة الحداثة فلا يُنفَّذ الوسيط في الطلب الموالي", async () => {
+    getSession.mockResolvedValueOnce({
+      data: { session: { expires_at: Math.floor(Date.now() / 1000) + 3600 } },
+    });
+    const cookie = (await proxy(request())).cookies.get("tf-admin-fresh");
+    expect(cookie?.value).toBe("1");
+    expect(cookie?.maxAge).toBeGreaterThan(3400);
+    expect(cookie?.maxAge).toBeLessThanOrEqual(3450);
+  });
+
+  test("بلا جلسة: لا علامة", async () => {
+    expect((await proxy(request())).cookies.get("tf-admin-fresh")).toBeUndefined();
   });
 
   test("بلا تهيئة Supabase لا يقع أي نداء إطلاقاً", async () => {
@@ -61,14 +86,14 @@ describe("proxy — تجديد الجلسة بلا ضجيج", () => {
 
     await proxy(request());
 
-    expect(getUser).not.toHaveBeenCalled();
+    expect(getSession).not.toHaveBeenCalled();
   });
 
   // الحماية الحقيقية ليست هنا أصلاً: فشل التجديد لا يجوز أن يُسقط الطلب،
   // لأن getAdminUser() هي التي تفحص الجلسة وجدول admin_profiles وتفشل
   // مغلقةً في كل صفحة وكل Server Action.
   test("فشل التجديد لا يكسر الطلب", async () => {
-    getUser.mockRejectedValueOnce(new Error("Supabase Auth غير متاح"));
+    getSession.mockRejectedValueOnce(new Error("Supabase Auth غير متاح"));
 
     const response = await proxy(request());
 
