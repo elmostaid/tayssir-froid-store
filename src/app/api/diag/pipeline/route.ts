@@ -35,7 +35,7 @@ export async function GET(request: NextRequest) {
   const errors: Record<string, number> = {};
   let ok = 0;
   const started = Date.now();
-  for (let r = 0; r < rounds && Date.now() - started < 100_000; r++) {
+  for (let r = 0; r < rounds && Date.now() - started < 42_000; r++) {
     if (!warm && r > 0) { void sql.end({ timeout: 0 }).catch(() => {}); sql = make(); }
     const client = sql;
     const t0 = Date.now();
@@ -51,7 +51,13 @@ export async function GET(request: NextRequest) {
         return Promise.race([
           query.then(
             () => { if (!done) { done = true; ok++; lat.push(Date.now() - t0); } },
-            (e: { code?: string }) => { if (!done) { done = true; errors[e.code ?? "?"] = (errors[e.code ?? "?"] ?? 0) + 1; } }
+            (e: { code?: string; message?: string; stack?: string }) => {
+              if (done) return;
+              done = true;
+              // بلا رمز = خطأ داخل المكتبة نفسها: الرسالة وموضعها، بلا أي بيانات اتصال.
+              const key = e.code ?? `${e.message?.slice(0, 120)} @ ${e.stack?.split("\n")[1]?.trim().slice(0, 120)}`;
+              errors[key] = (errors[key] ?? 0) + 1;
+            }
           ),
           new Promise<void>((res) => setTimeout(() => { if (!done) { done = true; roundHung = true; hung[kind]++; } res(); }, LIMIT_MS)),
         ]);
