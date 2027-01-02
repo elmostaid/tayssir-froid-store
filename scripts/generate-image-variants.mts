@@ -32,20 +32,12 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import postgres from "postgres";
 import sharp from "sharp";
-import { VARIANT_WIDTHS, contentKey, type VariantWidth } from "../src/lib/images/variants.js";
+import { VARIANT_WIDTHS, VARIANT_WEBP_QUALITY, contentKey, type VariantWidth } from "../src/lib/images/variants.js";
 
 const ROOT = process.cwd();
 const OUT_DIR = path.join(ROOT, "public", "_opt");
 const MANIFEST = path.join(ROOT, "src", "lib", "images", "variant-manifest.json");
 const BUCKET_MARKER = "/storage/v1/object/public/product-images/";
-
-/**
- * الجودة 78 لـWebP ليست رقماً اعتباطياً: هي أدنى قيمة بقيت عندها تفاصيل
- * قطع الغيار (أرقام المواصفات المطبوعة، أطراف الوصلات، أسنان التروس)
- * مقروءةً في الفحص البصري. وتحتها تبدأ الحوافّ الدقيقة في الذوبان — وهو
- * بالضبط ما لا يجوز لمتجر يبيع لصنايعية يميّزون القطعة من شكلها.
- */
-const WEBP_QUALITY = 78;
 
 type Args = { sample: number | null; all: boolean; limit: number | null; dryRun: boolean; fromFile: string | null; force: boolean };
 function parseArgs(argv: string[]): Args {
@@ -253,7 +245,7 @@ async function main() {
           // migration 20260815000000 كسبب الصور المكسورة. sharp بلا
           // withMetadata يُنتج VP8 بسيطة، وهي الصيغة التي أقرّها نفس
           // الـmigration كآمنة.
-          .webp({ quality: WEBP_QUALITY, effort: 5 })
+          .webp({ quality: VARIANT_WEBP_QUALITY, effort: 5 })
           .toBuffer();
         await writeFile(variantFile(key, w), out);
         newBytes += out.length;

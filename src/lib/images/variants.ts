@@ -5,9 +5,10 @@ import { createHash } from "node:crypto";
  *
  * ## لماذا هذا الملف لا يستورد sharp إطلاقاً
  *
- * الشرط الحاكم: **لا يعمل sharp أثناء أي زيارة زبون.** التحويل يقع مرة
- * واحدة في `scripts/generate-image-variants.mts`، وهذا الملف لا يفعل شيئاً
- * سوى بناء روابط من المانيفست. لا قراءة قرص، لا شبكة، لا استعلام قاعدة —
+ * الشرط الحاكم: **لا تُحوَّل صورة مع كل زيارة.** التحويل يقع مرة واحدة: في
+ * `scripts/generate-image-variants.mts` للصور المسجَّلة، أو عند أول طلب
+ * لصورة رُفعت بعدها (`onDemandVariantPath`). وهذا الملف لا يفعل شيئاً سوى
+ * بناء الروابط. لا قراءة قرص، لا شبكة، لا استعلام قاعدة —
  * فإضافته إلى مسار العرض تكلفتها صفر.
  *
  * ## لماذا اسم النسخة بصمةُ **محتوى** الأصل لا مساره
@@ -58,6 +59,13 @@ export const CARD_WIDTHS: readonly VariantWidth[] = [360, 540];
 /** الصور المصغَّرة (120px) والسلة (80px): 360 تكفيها على أعلى كثافة. */
 export const THUMB_WIDTHS: readonly VariantWidth[] = [360];
 
+/**
+ * جودة WebP لكل النسخ، ثابتة ومولَّدة عند الطلب. ليست رقماً اعتباطياً: هي
+ * أدنى قيمة بقيت عندها تفاصيل قطع الغيار (أرقام المواصفات المطبوعة، أطراف
+ * الوصلات، أسنان التروس) مقروءةً في الفحص البصري.
+ */
+export const VARIANT_WEBP_QUALITY = 78;
+
 /** جذر النسخ المحسَّنة. ثابت لأن الحارس في مسار `/img` لا يمسّه. */
 export const VARIANT_PREFIX = "/_opt";
 
@@ -71,12 +79,46 @@ export function variantPath(key: string, width: VariantWidth): string {
   return `${VARIANT_PREFIX}/${key}-${width}.webp`;
 }
 
+const BUCKET_MARKER = "/storage/v1/object/public/product-images/";
+
 /**
- * `srcset` لنسخ WebP، أو `null` إن لم تُسجَّل بصمة لهذا الأصل.
+ * نسخة خفيفة تُولَّد عند **أول طلب** لصورة مرفوعة لم يُسجّلها المولِّد بعد.
+ *
+ * ## لماذا
+ * المانيفست يُكتب يدوياً، فكل صورة رُفعت بعد آخر تشغيل كانت تُقدَّم بأصلها
+ * (~250 كيلوبايت) حتى في بطاقة 171px. قِيس في ديسمبر 2026: 302 صورة منشورة
+ * (165 رئيسية) بلا نسخة، وهي 71% من كل طلبات `/img`.
+ *
+ * والتحويل يقع مرة واحدة لكل صورة ومقاس ثم يُحفظ عبر النشرات
+ * (app/img/[...path]/route.ts) — لا مع كل زيارة. وآمنٌ لأن مسار الكائن فيه
+ * UUID: صورة جديدة = مسار جديد = نسخة جديدة. وإن تعذّر التوليد يسقط
+ * المتصفح إلى الأصل عبر `ImageFallbackScript`.
+ */
+export function onDemandVariantPath(storagePath: string, width: VariantWidth): string | null {
+  const index = storagePath.indexOf(BUCKET_MARKER);
+  if (index === -1) return null;
+  const objectPath = storagePath.slice(index + BUCKET_MARKER.length);
+  // نفس شكل القائمة البيضاء في المسار: مجلد ثم UUID وامتداد صورة. غير ذلك لا
+  // يُعلَن له رابط، لأن `<picture>` لا يتراجع عن 404.
+  if (!/^[a-z0-9/-]+\/[0-9a-f-]{36}\.(jpg|jpeg|png|webp)$/i.test(objectPath)) return null;
+  return `/img/w${width}/${objectPath}`;
+}
+
+/** رابط نسخة واحدة: الثابتة إن سُجّلت، وإلا المولَّدة عند الطلب، وإلا `null`. */
+export function webpVariantUrl(
+  storagePath: string,
+  variants: ReadonlyMap<string, string>,
+  width: VariantWidth
+): string | null {
+  const key = variants.get(storagePath);
+  return key ? variantPath(key, width) : onDemandVariantPath(storagePath, width);
+}
+
+/**
+ * `srcset` لنسخ WebP، أو `null` إن لم تكن للأصل نسخة ممكنة.
  *
  * `variants` تربط المسار كما هو في `product_images.storage_path` ببصمة
- * محتواه. `null` ليس حالة خطأ بل الحالة الطبيعية لصورة جديدة لم تُعالَج
- * بعد: تُعرض بأصلها كما اليوم بالضبط، بلا أي فرق للزبون.
+ * محتواه. `null` ليس خطأً: أصلٌ محلي لم يُعالَج بعد يُعرض كما هو.
  */
 export function webpSrcSet(
   storagePath: string,
@@ -84,7 +126,7 @@ export function webpSrcSet(
   widths: readonly VariantWidth[] | null = CARD_WIDTHS
 ): string | null {
   if (!widths || widths.length === 0) return null;
-  const key = variants.get(storagePath);
-  if (!key) return null;
-  return widths.map((w) => `${variantPath(key, w)} ${w}w`).join(", ");
+  const urls = widths.map((w) => webpVariantUrl(storagePath, variants, w));
+  if (urls.some((url) => url === null)) return null;
+  return widths.map((w, i) => `${urls[i]} ${w}w`).join(", ");
 }

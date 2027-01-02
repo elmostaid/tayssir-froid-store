@@ -6,6 +6,12 @@ import {
   readDbResilienceConfig,
   type StatementKind,
 } from "@/lib/dbResilience";
+import {
+  RescuePool,
+  isRetryableRead,
+  readRetryConfig,
+  withReadRetry,
+} from "@/lib/dbReadRetry";
 
 type SqlClient = ReturnType<typeof postgres>;
 
@@ -88,7 +94,12 @@ type CancellableQuery = {
  * التسليح عند أول then()/catch() فقط يضمن أن الأجزاء لا تُسلَّح ولا
  * تُنفَّذ كاستعلامات مستقلة — وهو ما كان سيحدث لو استدعينا then() مباشرة.
  */
-function boundQueryLifetime<T>(query: T, kind: StatementKind, client: SqlClient): T {
+function boundQueryLifetime<T>(
+  query: T,
+  kind: StatementKind,
+  client: SqlClient,
+  control: { expire?: () => void } = {}
+): T {
   const pending = query as CancellableQuery | null;
   if (
     !pending ||
@@ -104,6 +115,7 @@ function boundQueryLifetime<T>(query: T, kind: StatementKind, client: SqlClient)
   let escalationTimer: ReturnType<typeof setTimeout> | undefined;
   let armed = false;
   let resolved = false;
+  let expired = false;
   let releaseWriteLease: () => void = () => {};
   let untrack: () => void = () => {};
 
@@ -141,7 +153,10 @@ function boundQueryLifetime<T>(query: T, kind: StatementKind, client: SqlClient)
       releaseWriteLease = lease.release;
     }
 
-    timer = setTimeout(() => {
+    const expire = () => {
+      if (resolved || expired) return;
+      expired = true;
+      clearTimeout(timer);
       timer = undefined;
       try {
         cancel();
@@ -171,7 +186,10 @@ function boundQueryLifetime<T>(query: T, kind: StatementKind, client: SqlClient)
           dbGuard.noteHangEscalation("query-hang-after-cancel", client);
         }, readDbResilienceConfig().escalateGraceMs);
       }
-    }, QUERY_HARD_TIMEOUT_MS);
+    };
+    timer = setTimeout(expire, QUERY_HARD_TIMEOUT_MS);
+    // إعادة المحاولة (القراءة وحدها) تُنهي الأولى مبكراً إن فازت الثانية.
+    control.expire = expire;
 
     // تنظيف المؤقّت عند انتهاء الاستعلام نجاحاً أو فشلاً. نستعمل then
     // الأصلي (قبل الترقيع) لتفادي أي تسلسل لا نهائي، وكلا المُعالِجَين
@@ -250,9 +268,57 @@ function createClient(): SqlClient {
   return client;
 }
 
+/**
+ * ## السبب الجذري للصفحات التي تعلق 10 ثوانٍ وأكثر — ولماذا عميلان
+ *
+ * postgres.js يرسل استعلاماً ثانياً على اتصال ينتظر جواب الأول (pipelining)
+ * كلما زادت الاستعلامات المتزامنة عن عدد الاتصالات. ومُجمِّع Supabase بنمط
+ * المعاملة يُحرّر اتصال الخادم عند **أول** ReadyForQuery، فيضيع جواب الثاني
+ * ويبقى معلَّقاً إلى أن نُلغيه. أُعيد إنتاجه على مُجمِّع المعاينة الحقيقي:
+ * 10 دفعات من 10 علقت بالقيمة الافتراضية (100) و9 من 10 بالقيمة 1، وصفر
+ * بالقيمة 0 (docs/db-connection-resilience.md).
+ *
+ * ⚠️ لكن `max_pipeline: 0` على عميل واحد **يُوقف كل الطلبيات**: postgres.js
+ * يحجز اتصال `sql.begin` خلف نفس الشرط، فتفشل كل معاملة بـ
+ * UNSAFE_TRANSACTION. لذلك تجري المعاملات على عميل مرافق بالإعداد المعتاد.
+ * وهو آمن هناك: اتصال المعاملة محجوز لها وحدها، والمُجمِّع لا يُحرّره قبل
+ * COMMIT. ولا يُفتح إلا عند أول معاملة.
+ *
+ * `DB_MAX_PIPELINE=100` يُعيد السلوك السابق حرفياً (عميل واحد) بلا كود.
+ */
+const DEFAULT_MAX_PIPELINE = 100;
+
+function readMaxPipeline(raw: string | undefined = process.env.DB_MAX_PIPELINE): number {
+  if (raw === undefined || raw.trim() === "") return 0;
+  const parsed = Number(raw.trim());
+  return Number.isInteger(parsed) && parsed >= 0 && parsed <= DEFAULT_MAX_PIPELINE ? parsed : 0;
+}
+
 function buildClient(connectionString: string): SqlClient {
+  const maxPipeline = readMaxPipeline();
+  const client = openClient(connectionString, maxPipeline);
+  if (maxPipeline > 0) return client;
+
+  let transactions: SqlClient | undefined;
+  const endStatements = client.end;
+  // نُبدّل على نفس الكائن: الحارس يبقى يملك عميلاً واحداً يُقاعَد ويُغلَق
+  // كوحدة، وعقود الكتابة فيه تبقى كما هي.
+  return Object.assign(client, {
+    begin: (...args: unknown[]) => {
+      transactions ??= openClient(connectionString, DEFAULT_MAX_PIPELINE);
+      return (transactions as unknown as Record<string, BeginFn>).begin(...args);
+    },
+    end: async (options?: { timeout?: number }) => {
+      await Promise.all([endStatements.call(client, options), transactions?.end(options)]);
+    },
+  }) as SqlClient;
+}
+
+function openClient(connectionString: string, maxPipeline: number, max = 5): SqlClient {
   return postgres(connectionString, {
-    max: 5,
+    max,
+    // موجود في postgres.js وغائب عن تعريف أنواعه.
+    ...({ max_pipeline: maxPipeline } as object),
     idle_timeout: 20,
     // القيمة الافتراضية فـpostgres.js هي 30 ثانية — أطول من مهلة تنفيذ أي
     // Vercel Serverless Function عادةً (10 ثوان فـHobby). إذا كانت قاعدة
@@ -312,6 +378,9 @@ function buildClient(connectionString: string): SqlClient {
   });
 }
 
+/** اتصالات إعادة المحاولة: للقراءة وحدها، ولا تُفتح إلا عند الحاجة. */
+const rescuePool = new RescuePool(() => openClient(process.env.DATABASE_URL!, 0, 3));
+
 /**
  * الأجزاء الثابتة من قالَب الوسم، إن كان النداء قالَباً أصلاً. نداءات
  * `sql(rows, ...cols)` و`sql("identifier")` ليست قوالب ولا تُنتج Query،
@@ -330,11 +399,20 @@ export const sql: SqlClient = new Proxy(function () {} as unknown as SqlClient, 
     // كل استعلام يمرّ من هنا (sql`...` في 47 ملفاً) يخرج مربوطاً بحد زمني
     // يُلغيه فعلياً بدل تركه يحجز اتصالاً إلى الأبد. أجزاء الاستعلام
     // (fragments) تمرّ من هنا أيضاً لكنها لا تُسلَّح لأنها لا تُنتظَر أبداً.
-    return boundQueryLifetime(
-      (client as unknown as (...a: unknown[]) => unknown)(...args),
-      classifyStatement(templateStringsOf(args[0])),
-      client
-    );
+    const strings = templateStringsOf(args[0]);
+    const control: { expire?: () => void } = {};
+    const build = (on: SqlClient) => (on as unknown as (...a: unknown[]) => unknown)(...args);
+    const query = boundQueryLifetime(build(client), classifyStatement(strings), client, control);
+
+    // إعادة محاولة واحدة للقراءة المؤكَّدة وحدها — راجع dbReadRetry.ts.
+    // أجزاء الاستعلام لا تبدأ بـselect غالباً، وإن بدأت فلا أثر: لا `then` لها.
+    const config = readRetryConfig();
+    if (!config.enabled || !isRetryableRead(strings, args.slice(1))) return query;
+    return withReadRetry(query, {
+      config,
+      abandonFirst: () => control.expire?.(),
+      retry: (budgetMs) => rescuePool.run(build, budgetMs),
+    });
   },
   get(_target, prop, receiver) {
     if (prop === "begin") return guardedBegin;

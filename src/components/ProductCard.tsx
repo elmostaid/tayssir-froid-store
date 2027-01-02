@@ -51,7 +51,6 @@ export async function ProductCard({
           <ProductImage
             storagePath={shownImagePath}
             resolvedSrc={resolvedImageUrl}
-            widths={displayImageUrl ? null : undefined}
             alt={product.name_ar}
             sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 220px"
             priority={priority}

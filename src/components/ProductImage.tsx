@@ -1,6 +1,6 @@
 import { preload } from "react-dom";
 import { variantKeys } from "@/lib/images/manifest";
-import { webpSrcSet, CARD_WIDTHS, variantPath, type VariantWidth } from "@/lib/images/variants";
+import { webpSrcSet, webpVariantUrl, CARD_WIDTHS, type VariantWidth } from "@/lib/images/variants";
 
 /**
  * صورة منتج واحدة: نسخة WebP خفيفة متى وُجدت، والأصل دائماً كشبكة أمان.
@@ -19,9 +19,9 @@ import { webpSrcSet, CARD_WIDTHS, variantPath, type VariantWidth } from "@/lib/i
  * `migration 20260815000000` وثّق صوراً مكسورة متقطّعة سببها **WebP
  * بحاوية VP8X+ICC** وأسماء غير ASCII. فالاحتياط ثلاثي:
  *
- *   1. **لا srcset أصلاً** ما لم يُسجّل المولِّد بصمة الأصل (المانيفست)،
- *      ويتحقق فحص البناء أن ملفاتها موجودة وأن الأصل لم يتغيّر بعدها.
- *      فلا رابط مُعلَن بلا ملف.
+ *   1. **لا srcset أصلاً** إلا لنسخة موجودة: سجّل المولِّد بصمة أصلها
+ *      (المانيفست) وتحقّق منها فحص البناء، أو صورة مرفوعة يولّد مسار
+ *      `/img/w…` نسختها عند أول طلب. فلا رابط مُعلَن بلا ملف.
  *   2. **`<source type="image/webp">`** — يغطّي عدم دعم الصيغة.
  *   3. **`ImageFallbackScript`** — يغطّي ما لا يغطّيه `<picture>` إطلاقاً:
  *      ملف يرجع 404، أو تعثّر شبكة، أو بايتات تالفة. في هذه الحالات
@@ -63,7 +63,7 @@ export function ProductImage({
   // النسخة التي سيختارها الوسم لاحقاً، لا الأصل — وإلا نزّلنا الاثنين.
   if (priority) {
     if (srcSet) {
-      preload(variantPath(variants.get(storagePath)!, widths![widths!.length - 1]), {
+      preload(webpVariantUrl(storagePath, variants, widths![widths!.length - 1])!, {
         as: "image",
         // بلا `type` يجلب متصفحٌ لا يفكّ WebP النسخةَ عبثاً ثم الأصل (قِيس
         // على المعاينة بإخفاء نوع <source>). مع `type` يتخطّى الجلب المسبق.

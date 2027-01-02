@@ -1,7 +1,9 @@
+import { unstable_cache } from "next/cache";
 import { NextResponse } from "next/server";
 import { CAMPAIGN_OBJECT_PATH_RE } from "@/lib/campaignImages";
 import { FEATURED_OBJECT_PATH_RE } from "@/lib/featuredDisplayImages";
 import { SECTION_IMAGE_PATH_RE } from "@/lib/campaignSections";
+import { VARIANT_WIDTHS, VARIANT_WEBP_QUALITY, type VariantWidth } from "@/lib/images/variants";
 
 /**
  * تقديم صور المنتجات المرفوعة من نطاق الموقع نفسه بدل رابط Supabase المباشر.
@@ -48,12 +50,32 @@ const CONTENT_TYPES: Record<string, string> = {
   webp: "image/webp",
 };
 
+/**
+ * ## لماذا لا يُعاد الجلب من Supabase كل مرة
+ *
+ * حافة Vercel تحتفظ بالصورة، لكن لكل منطقة ذاكرتها، وتفرغ مع كل نشر. فكانت
+ * نفس الصورة تُجلب من Supabase حتى 227 مرة في 30 يوماً (8.2 غيغابايت لمخزن
+ * حجمه 176 ميغابايت)، وهو ما تجاوز حصة Cached Egress المجانية.
+ *
+ * الآن تُحفظ بايتات الأصل في ذاكرة البيانات (Data Cache) التي تبقى بين
+ * المناطق والنشرات: جلبٌ واحد من Supabase لكل صورة ما دامت محفوظة. المحتوى
+ * لا يتغيّر تحت نفس المسار (UUID)، فلا حاجة لإبطالها.
+ */
+const IMMUTABLE = "public, max-age=31536000, s-maxage=31536000, immutable";
+
+type Original = { bytes: ArrayBuffer; contentType: string };
+
+const VARIANT_SEGMENT = new Map<string, VariantWidth>(VARIANT_WIDTHS.map((w) => [`w${w}`, w]));
+
 export async function GET(
   _request: Request,
   { params }: { params: Promise<{ path: string[] }> }
 ) {
   const { path } = await params;
-  const objectPath = path.join("/");
+  // `/img/w540/{المسار}` نسخة خفيفة، و`/img/{المسار}` الأصل كما رُفع.
+  // العروض قائمة مغلقة: لا يستطيع أحد طلب مقاسات لا نهائية.
+  const width = VARIANT_SEGMENT.get(path[0]);
+  const objectPath = (width ? path.slice(1) : path).join("/");
 
   // فحص صارم بقائمة بيضاء: هذا المسار لا يجلب إلا كائناً يطابق اتفاقية
   // الرفع داخل bucket واحد معروف — فلا يمكن استعماله لجلب أي عنوان آخر.
@@ -61,12 +83,54 @@ export async function GET(
     return new NextResponse(null, { status: 404 });
   }
 
+  if (width) {
+    try {
+      const webp = Buffer.from(await cachedVariant(objectPath, width), "base64");
+      return new NextResponse(new Uint8Array(webp), {
+        headers: { "Content-Type": "image/webp", "Cache-Control": IMMUTABLE },
+      });
+    } catch {
+      // الأصل غير موجود أو تعذّر تحويله: 404 بلا تخزين، والمتصفح يسقط إلى
+      // الأصل (ImageFallbackScript).
+      return new NextResponse(null, { status: 404 });
+    }
+  }
+
+  const original = await fetchOriginal(objectPath);
+  if (!original) return new NextResponse(null, { status: 404 });
+  return new NextResponse(original.bytes, {
+    status: 200,
+    headers: { "Content-Type": original.contentType, "Cache-Control": IMMUTABLE },
+  });
+}
+
+/**
+ * التحويل مرة واحدة لكل صورة ومقاس، ونتيجته محفوظة عبر النشرات. يرمي عند
+ * الفشل عمداً: `unstable_cache` لا تحفظ نتيجة رمت، فلا يُثبَّت عطل عابر.
+ */
+const cachedVariant = unstable_cache(
+  async (objectPath: string, width: VariantWidth): Promise<string> => {
+    const original = await fetchOriginal(objectPath);
+    if (!original) throw new Error("image not found");
+    const { default: sharp } = await import("sharp");
+    // نفس إعدادات scripts/generate-image-variants.mts بالحرف: تدوير EXIF،
+    // بلا قصّ ولا تكبير، وبلا ICC (VP8 بسيطة تعمل على الأجهزة القديمة).
+    const webp = await sharp(original.bytes)
+      .rotate()
+      .resize({ width, withoutEnlargement: true })
+      .webp({ quality: VARIANT_WEBP_QUALITY, effort: 5 })
+      .toBuffer();
+    return webp.toString("base64");
+  },
+  ["img-variant-v1"],
+  { revalidate: false }
+);
+
+async function fetchOriginal(objectPath: string): Promise<Original | null> {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.replace(/\/+$/, "");
-  if (!supabaseUrl) return new NextResponse(null, { status: 404 });
+  if (!supabaseUrl) return null;
 
-  const extension = objectPath.split(".").pop()!.toLowerCase();
-
-  const primary = await fetchObject(supabaseUrl, objectPath, extension);
+  const primary = await fetchObject(supabaseUrl, objectPath);
   if (primary) return primary;
 
   // مخزن احتياطي للقراءة فقط — للمعاينة وحدها، ولا يُضبط في الإنتاج.
@@ -86,25 +150,18 @@ export async function GET(
   // وفي الإنتاج المتغيّر غير مضبوط، فالشرط التالي يُرجع 404 مباشرةً —
   // أي أن سلوك الإنتاج لا يتغيّر إطلاقاً، ولا طلب إضافي يقع.
   const fallbackUrl = process.env.IMAGE_FALLBACK_SUPABASE_URL?.replace(/\/+$/, "");
-  if (!fallbackUrl || fallbackUrl === supabaseUrl) {
-    return new NextResponse(null, { status: 404 });
-  }
-
-  const fallback = await fetchObject(fallbackUrl, objectPath, extension);
-  return fallback ?? new NextResponse(null, { status: 404 });
+  if (!fallbackUrl || fallbackUrl === supabaseUrl) return null;
+  return fetchObject(fallbackUrl, objectPath);
 }
 
 /** جلب كائن واحد من مخزن مُعطى. `null` = غير موجود أو تعذّر الوصول. */
-async function fetchObject(
-  baseUrl: string,
-  objectPath: string,
-  extension: string
-): Promise<NextResponse | null> {
+async function fetchObject(baseUrl: string, objectPath: string): Promise<Original | null> {
   try {
     const upstream = await fetch(
       `${baseUrl}/storage/v1/object/public/product-images/${objectPath}`,
       {
-        cache: "no-store",
+        // يُحفظ الجواب الناجح وحده؛ الخطأ لا يُخزَّن.
+        cache: "force-cache",
         // مهلة صريحة: بدونها، تعثّر Supabase يُعلّق هذه الدالة بلا نهاية —
         // نفس فئة العطل التي أصلحناها في safeQuery. الصورة تسقط بهدوء
         // (404) بدل أن تحجز نسخة خادم.
@@ -112,16 +169,11 @@ async function fetchObject(
       }
     );
     if (!upstream.ok) return null;
-
-    return new NextResponse(await upstream.arrayBuffer(), {
-      status: 200,
-      headers: {
-        "Content-Type": upstream.headers.get("content-type") ?? CONTENT_TYPES[extension],
-        // s-maxage يجعل حافة Vercel تحتفظ بها، فلا تتكرّر رحلة الخادم إلى
-        // Supabase إلا مرة واحدة لكل حافة.
-        "Cache-Control": "public, max-age=31536000, s-maxage=31536000, immutable",
-      },
-    });
+    const extension = objectPath.split(".").pop()!.toLowerCase();
+    return {
+      bytes: await upstream.arrayBuffer(),
+      contentType: upstream.headers.get("content-type") ?? CONTENT_TYPES[extension],
+    };
   } catch {
     return null;
   }

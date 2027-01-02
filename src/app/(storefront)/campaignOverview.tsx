@@ -164,7 +164,6 @@ export async function CampaignOverview({
     href: `${basePath}?type=${tab.key}`,
     imagePath: cardImages[index].path,
     imageSrc: cardImages[index].src,
-    isManual: cardImages[index].isManual,
   }));
 
   return (

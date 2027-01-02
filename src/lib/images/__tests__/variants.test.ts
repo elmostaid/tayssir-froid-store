@@ -33,6 +33,19 @@ describe("نسخ الصور المحسَّنة", () => {
     expect(got).toBe("/_opt/0123456789abcdef-360.webp 360w, /_opt/0123456789abcdef-540.webp 540w");
   });
 
+  test("صورة مرفوعة لم تُسجَّل بعد تأخذ نسخة تُولَّد عند أول طلب، لا أصلها", () => {
+    const object = "234/141883e0-0f97-479d-aea9-560cc8b6dac2.jpg";
+    const stored = `https://ref.supabase.co/storage/v1/object/public/product-images/${object}`;
+    expect(webpSrcSet(stored, new Map())).toBe(`/img/w360/${object} 360w, /img/w540/${object} 540w`);
+    // والمسجَّلة تبقى على ملفها الثابت.
+    expect(webpSrcSet(stored, new Map([[stored, "0123456789abcdef"]]), [360])).toBe(
+      "/_opt/0123456789abcdef-360.webp 360w"
+    );
+    // شكلٌ لا يقبله المسار لا يُعلَن له رابط.
+    expect(webpSrcSet("https://ref.supabase.co/storage/v1/object/public/product-images/x.jpg", new Map())).toBeNull();
+    expect(webpSrcSet(`https://ref.supabase.co/storage/v1/object/public/other/${object}`, new Map())).toBeNull();
+  });
+
   test("widths فارغة أو null تعني «لا نسخة عمداً» لا خطأً", () => {
     const m = new Map([["x/y.jpg", "0123456789abcdef"]]);
     expect(webpSrcSet("x/y.jpg", m, null)).toBeNull();

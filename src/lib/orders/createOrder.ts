@@ -12,6 +12,7 @@ import {
 import { resolveOrderLines, WEBSITE_LINE_RULES } from "@/lib/orders/resolveLines";
 import { notifyNewOrder } from "@/lib/notifications/notifyNewOrder";
 import { sendCapiEvent } from "@/lib/pixel/capi";
+import { runAfterResponse } from "@/lib/afterResponse";
 import { writeServerOrderSubmittedEvent } from "@/lib/analytics/serverPurchase";
 import { resolveFbc } from "@/lib/pixel/fbc";
 import { capiIdentityFromRequest } from "@/lib/pixel/identity";
@@ -343,9 +344,10 @@ export async function createOrder(input: CreateOrderInput): Promise<CreateOrderR
 
       const siteUrl = getSiteUrl();
       const base = siteUrl ?? "";
-      // إشعار "أفضل مجهود": لا ننتظره (fire-and-forget) ولا يمكن أبداً أن
-      // يمحو الطلب المحفوظ فعلاً إذا فشل — انظر notifyNewOrder.
-      void notifyNewOrder({
+      // إشعار "أفضل مجهود": يقع بعد الجواب فلا ينتظره الزبون، وتبقى الدالة
+      // حيّة حتى يكتمل. ولا يمكن أبداً أن يمحو الطلب المحفوظ فعلاً إذا فشل
+      // — انظر notifyNewOrder.
+      runAfterResponse(() => notifyNewOrder({
         orderNumber: result.orderNumber,
         publicReference: result.publicReference,
         customerName: input.customer.fullName.trim(),
@@ -355,7 +357,7 @@ export async function createOrder(input: CreateOrderInput): Promise<CreateOrderR
         itemsCount: lineItems.length,
         adminOrderUrl: `${base}/admin/orders/${result.id}`,
         pickingSlipUrl: `${base}/admin/orders/${result.id}/picking-slip.pdf`,
-      });
+      }));
 
       // Meta Conversions API — `OrderSubmitted` (حدث مخصَّص).
       //
@@ -368,7 +370,11 @@ export async function createOrder(input: CreateOrderInput): Promise<CreateOrderR
       // تعتبر أحدهما تكراراً للآخر فتُسقطه.
       //
       // وبلا موافقة لا شيء يُرسَل إلى Meta — لا هذا ولا الشراء لاحقاً.
-      if (isAdTrackingAllowed(adConsent)) void sendCapiEvent({
+      //
+      // وبعد الجواب لا قبله (`runAfterResponse`): `void` كان يترك الإرسال
+      // للتجميد حين تنتهي الدالة، فضاع بعضه أو وصل متأخراً (110 مهلات في 30
+      // يوماً). والزبون لا ينتظر شيئاً في الحالتين.
+      if (isAdTrackingAllowed(adConsent)) runAfterResponse(() => sendCapiEvent({
         eventName: "OrderSubmitted",
         eventId: input.idempotencyKey,
         eventSourceUrl: input.requestContext?.eventSourceUrl,
@@ -398,7 +404,7 @@ export async function createOrder(input: CreateOrderInput): Promise<CreateOrderR
             item_price: line.unitPrice,
           })),
         },
-      });
+      }));
 
       // ولا شراء GA4 هنا بعد اليوم. كان يُرسَل من هذا الموضع بالضبط، أي
       // لحظة وصول الطلب — فكانت GA4 تقول "بيعة" عن طلبٍ لم يؤكّده أحد،

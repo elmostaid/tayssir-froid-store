@@ -15,13 +15,16 @@ import { after } from "next/server";
  * إلى تنفيذ عادي في تلك الحالة، فلا اختبار ينكسر ولا سلوك إنتاجي يتغيّر.
  *
  * لا يرمي أبداً: العمل الجانبي لا يجوز أن يُسقط ما استدعاه.
+ *
+ * ⚠️ `run` **يجب أن تُرجع الوعد**. `after` تُبقي الدالة حيّة حتى ينتهي ما
+ * أرجعته الدالة الممرَّرة لها وحده؛ نسخةٌ سابقة كانت ترميه بـ`void`، فكانت
+ * `after` تنتهي فوراً ويُجمَّد نداء Meta في منتصفه — نفس العطل الذي وُجد هذا
+ * الملف لمنعه.
  */
 export function runAfterResponse(work: () => Promise<unknown> | unknown): void {
-  const run = () => {
+  const run = async () => {
     try {
-      void Promise.resolve(work()).catch((error) => {
-        console.error("runAfterResponse: فشل عمل ما بعد الجواب", error);
-      });
+      await work();
     } catch (error) {
       console.error("runAfterResponse: فشل عمل ما بعد الجواب", error);
     }
@@ -31,6 +34,6 @@ export function runAfterResponse(work: () => Promise<unknown> | unknown): void {
     after(run);
   } catch {
     // خارج سياق طلب (اختبارات، أو نداء مباشر): نُنفّذ بلا حجز.
-    run();
+    void run();
   }
 }

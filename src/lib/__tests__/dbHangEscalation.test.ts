@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 const ORIGINAL = {
   DATABASE_URL: process.env.DATABASE_URL,
   DB_HANG_ESCALATION: process.env.DB_HANG_ESCALATION,
+  DB_READ_RETRY: process.env.DB_READ_RETRY,
 };
 
 class DeadSocketQuery<T> extends Promise<T> {
@@ -134,6 +135,8 @@ beforeEach(() => {
   vi.resetModules();
   process.env.DATABASE_URL = "postgres://u:p@localhost:5432/db";
   delete process.env.DB_HANG_ESCALATION;
+  // هذا الملف يختبر تقاعد العميل وحده؛ إعادة محاولة القراءة في dbReadRetry.test.ts.
+  process.env.DB_READ_RETRY = "off";
   delete globalThis.__tayssirDbGuard;
 });
 

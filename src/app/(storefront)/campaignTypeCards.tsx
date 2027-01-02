@@ -10,8 +10,6 @@ export type CampaignTypeCard = {
   imagePath: string | null;
   /** الرابط الجاهز للعرض (`resolveProductImageUrl`). */
   imageSrc: string | null;
-  /** صورة يدوية من لوحة الإدارة: لا نسخ WebP لها، فتُعرض كما رُفعت. */
-  isManual: boolean;
 };
 
 /**
@@ -32,8 +30,8 @@ export type CampaignTypeCard = {
  * ## السرعة
  *
  * البطاقات فوق الطيّة، فصورها وحدها بأولوية (2–3 صور صغيرة)، وصور منتجات
- * الأقسام تحتها كسولة. وصور المنتجات تأخذ نسخة WebP بعرض 360px، والصور
- * اليدوية تُرفع مصغَّرة أصلاً (≤ 900px) — لا صورة 1600px على هاتف.
+ * الأقسام تحتها كسولة. وكلها تأخذ نسخة WebP بمقاس البطاقة — لا صورة 1600px
+ * على هاتف.
  */
 export function CampaignTypeCards({
   cards,
@@ -76,7 +74,7 @@ export function CampaignTypeCards({
                   resolvedSrc={card.imageSrc}
                   alt={`قطع غيار ${name}`}
                   sizes={pair ? "(max-width: 640px) 50vw, 360px" : "(max-width: 640px) 80px, 33vw"}
-                  widths={card.isManual ? null : pair ? CARD_WIDTHS : THUMB_WIDTHS}
+                  widths={pair ? CARD_WIDTHS : THUMB_WIDTHS}
                   priority
                   className="absolute inset-0 size-full object-cover"
                 />

@@ -13,6 +13,7 @@ import {
   CANCELLATION_REASON_REQUIRING_NOTE,
   type CancellationReason,
 } from "@/lib/orders/orderStatus";
+import { runAfterResponse } from "@/lib/afterResponse";
 import { sendDeferredPurchase } from "@/lib/pixel/sendDeferredPurchase";
 import { revalidateCatalog } from "@/lib/queries/catalogCache";
 import { DeliveredParcelsError, deliveredParcelsMessage, restockOrderInTrx } from "@/lib/orders/restockOrder";
@@ -128,7 +129,8 @@ export async function updateOrderStatus(
   // تحمل الحارس (`meta_purchase_sent_at`) ولا ترمي أبداً، فاستدعاؤها على
   // كل انتقال آمن: تخرج صامتةً إن لم تكن البيعة قد تمّت أو كانت أُرسلت.
   if (isSaleConfirmed) {
-    void sendDeferredPurchase(orderId);
+    // بعد الجواب، والدالة تبقى حيّة حتى تُقرّ Meta بالاستلام.
+    runAfterResponse(() => sendDeferredPurchase(orderId));
   }
 
   revalidatePath("/admin/orders");
