@@ -162,3 +162,11 @@ test("الملف الثابت مطابق لمولّده (npx tsx scripts/gen-adm
   // لا موارد خارجية: تظهر كاملة من أول جواب.
   expect(html).not.toMatch(/<img|<link|src=/);
 });
+
+test("طلب إيقاظ الخادم بلا كوكيز، فلا يحمل جلسة ولا يستهلك توكن التجديد", async () => {
+  expect(renderAdminResumePage()).toContain('fetch(location.href,{credentials:"omit",redirect:"manual"');
+  // بلا كوكيز لا تُعيده القاعدة إلى الملف الثابت، ولا يُقلع الوسيط: يصل الصفحة.
+  const ask = { headers: { accept: "text/html" } };
+  expect(await showsLoader("/admin/products", ask)).toBe(false);
+  expect(proxyRuns("/admin/products", ask)).toBe(false);
+});

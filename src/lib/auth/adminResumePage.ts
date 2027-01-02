@@ -6,6 +6,9 @@ import { ADMIN_FRESH_COOKIE } from "./sessionFreshness";
  *
  * - الجلسة تجدّدت: نُعيد فتح **نفس الرابط**، والمتصفح يُبقي شاشة التحميل
  *   معروضة حتى تصل الصفحة، فلا لحظة بيضاء بينهما.
+ * - في نفس لحظة التجديد نوقظ خادم الصفحة المطلوبة بطلب **بلا كوكيز**: لا يرى
+ *   أي جلسة فيجيبه حارس الصفحة بالتحويل إلى الدخول كأي زائر مجهول، ونتجاهل
+ *   الجواب. فائدته الوحيدة أن إقلاع الخادمين يقع معاً لا الواحد بعد الآخر.
  * - لا جلسة: صفحة الدخول.
  * - عطل شبكة، أو كوكي لا تُحفظ، أو رجوع متكرّر إلى هنا: رسالة وزر «عاود» بدل
  *   دوران لا ينتهي.
@@ -23,6 +26,7 @@ document.getElementById("retry").onclick=function(){try{sessionStorage.removeIte
 if(tries()>MAX){help("الصفحة ما بغاتش تفتح. عاود جرّب، ولا دخل من جديد.");return}
 if(fresh()){open();return}
 var slow=setTimeout(function(){help("الاتصال ثقيل شوية. مازال كنحاولو…")},10000);
+try{fetch(location.href,{credentials:"omit",redirect:"manual",cache:"no-store",headers:{accept:"text/html"}}).catch(function(){})}catch(e){}
 fetch("/api/admin-session",{method:"POST",credentials:"same-origin",cache:"no-store"})
 .then(function(r){if(!r.ok)throw 0;return r.json()})
 .then(function(d){clearTimeout(slow);

@@ -28,6 +28,7 @@ document.getElementById("retry").onclick=function(){try{sessionStorage.removeIte
 if(tries()>MAX){help("الصفحة ما بغاتش تفتح. عاود جرّب، ولا دخل من جديد.");return}
 if(fresh()){open();return}
 var slow=setTimeout(function(){help("الاتصال ثقيل شوية. مازال كنحاولو…")},10000);
+try{fetch(location.href,{credentials:"omit",redirect:"manual",cache:"no-store",headers:{accept:"text/html"}}).catch(function(){})}catch(e){}
 fetch("/api/admin-session",{method:"POST",credentials:"same-origin",cache:"no-store"})
 .then(function(r){if(!r.ok)throw 0;return r.json()})
 .then(function(d){clearTimeout(slow);
