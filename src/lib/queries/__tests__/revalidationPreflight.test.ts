@@ -29,7 +29,7 @@ describe("تجديد الكاش في الخلفية يمرّ من فحص الح�
     expect(body).toContain("await dbGuard.ensureLive()");
   });
 
-  test("ولا يوجد unstable_cache ثالث بلا فحص", async () => {
+  test("ولا يوجد unstable_cache ثالث يلمس القاعدة بلا فحص", async () => {
     const { execSync } = await import("node:child_process");
     const hits = execSync(
       "grep -rln 'unstable_cache(' src --include=*.ts --include=*.tsx | grep -v __tests__ || true"
@@ -39,9 +39,27 @@ describe("تجديد الكاش في الخلفية يمرّ من فحص الح�
       .split("\n")
       .filter(Boolean);
     expect(hits.sort()).toEqual([
+      // نسخ الصور الخفيفة: تحويلٌ بلا أي قاعدة بيانات — يُثبَت أسفله.
+      "src/app/img/[...path]/route.ts",
       "src/lib/queries/catalog.ts",
       "src/lib/queries/settings.ts",
     ]);
+
+    // الاستثناء مشروط: لو استورد مسار الصور القاعدة يوماً، مباشرة أو عبر
+    // ما يستورده، وجب عليه الفحص كغيره.
+    const { readFileSync, existsSync } = await import("node:fs");
+    const seen = new Set<string>();
+    const visit = (file: string) => {
+      if (seen.has(file)) return;
+      seen.add(file);
+      for (const [, spec] of readFileSync(file, "utf8").matchAll(/from "@\/([^"]+)"/g)) {
+        const next = [`src/${spec}.ts`, `src/${spec}.tsx`, `src/${spec}/index.ts`].find(existsSync);
+        if (next) visit(next);
+      }
+    };
+    visit("src/app/img/[...path]/route.ts");
+    expect(seen.size).toBeGreaterThan(1);
+    expect([...seen].filter((file) => /src\/lib\/db(\.|Resilience)/.test(file))).toEqual([]);
   });
 });
 
