@@ -24,7 +24,9 @@ export async function GET(request: NextRequest) {
   const make = () =>
     postgres(url, {
       max: 5, idle_timeout: 20, connect_timeout: 5, max_lifetime: 1800,
-      connection: { statement_timeout: 8000 }, prepare: false, max_pipeline: pipeline,
+      connection: { statement_timeout: 8000 }, prepare: false,
+      // الخيار موجود في postgres.js وغائب عن تعريف أنواعه.
+      ...({ max_pipeline: pipeline } as object),
     });
   let sql = make();
   const lat: number[] = [];
